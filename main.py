@@ -58,7 +58,7 @@ BGM_UA = "kafuuchinoi/astrbot_plugin_dailyreport_chino (https://github.com/kafuu
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 # 显式版本号，便于用户在输出里确认当前加载的是哪一版
-VERSION = "v2.7.5"
+VERSION = "v2.7.6"
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 REIMU_TMPL = (PLUGIN_DIR / "templates" / "reimu.html").read_text(encoding="utf-8")
@@ -1264,6 +1264,8 @@ class DailyReportPlugin(Star):
         self._reimu_art = _asset_data_uri("reimu.webp")
         self._scheduler = None
         self._cache = {}  # key -> (timestamp, value)
+        self._session = None
+        self._report_task = None
         self._setup_scheduler()
 
     # ------------------------------------------------------------------ #
@@ -1281,10 +1283,13 @@ class DailyReportPlugin(Star):
         return None
 
     def _cache_set(self, key, val):
+        self._cache.pop(key, None)
         self._cache[key] = (time.time(), val)
         if len(self._cache) > 200:  # 轻量清理：丢弃 24h 前的旧条目
             cutoff = time.time() - 86400
             self._cache = {k: v for k, v in self._cache.items() if v[0] >= cutoff}
+            while len(self._cache) > 200:
+                del self._cache[next(iter(self._cache))]
 
     def _cache_clear(self):
         n = len(self._cache)
@@ -1341,7 +1346,7 @@ class DailyReportPlugin(Star):
         images = self._news_images(data)
         for index, umo in enumerate(targets):
             if index:
-                await asyncio.sleep(10)
+                await asyncio.sleep(max(1, min(300, self._to_int(self.config.get("push_interval", 10), 10))))
             try:
                 if img:
                     await self.context.send_message(umo, self._img_chain(img))
@@ -1630,6 +1635,19 @@ class DailyReportPlugin(Star):
     # 汇总 + 渲染
     # ------------------------------------------------------------------ #
     async def _gather(self):
+        # 同一插件实例的完整日报共用抓取任务，单个会话取消不影响其他会话。
+        if self._report_task is None or self._report_task.done():
+            self._report_task = asyncio.create_task(self._collect_report())
+            self._report_task.add_done_callback(self._finish_report)
+        return await asyncio.shield(self._report_task)
+
+    def _finish_report(self, task):
+        if self._report_task is task:
+            self._report_task = None
+        if not task.cancelled():
+            task.exception()  # 所有等待者都取消时也回收异常
+
+    async def _collect_report(self):
         """抓取所有板块，返回结构化数据（文字版与主题图片共用，避免重复请求）。"""
         now = datetime.datetime.now()
         d = now.date()
@@ -1641,17 +1659,29 @@ class DailyReportPlugin(Star):
         }
         if self.config.get("show_calendar", True):
             data["calendar"] = self._calendar_data()
-        if self.config.get("show_news", True):
-            data["news"] = await self._news_data()
-        if self.config.get("show_anime", True):
-            data["anime"] = await self._anime_data()
-        if self.config.get("show_touhou_events", True):
-            data["touhou_events"] = await self._touhou_events_data()
-        if self.config.get("show_touhou", True):
-            data["touhou"] = await self._touhou_data()
+        slots = asyncio.Semaphore(4)
+
+        async def fetch(key, loader, *args):
+            async with slots:
+                try:
+                    return key, await loader(*args)
+                except Exception as exc:
+                    logger.warning(f"[dailyreport] {key} 抓取失败：{type(exc).__name__}")
+                    return key, None
+
+        jobs = [fetch(key, loader) for key, loader in (
+            ("news", self._news_data), ("anime", self._anime_data),
+            ("touhou_events", self._touhou_events_data), ("touhou", self._touhou_data),
+        ) if self.config.get("show_" + key, True)]
         if self.config.get("show_hotlists", True):
-            for n in self._hotlist_sources():
-                data["hotlists"].append(await self._hotlist_data(n))
+            jobs.extend(fetch("hotlists", self._hotlist_data, entry)
+                        for entry in self._hotlist_sources())
+        for key, value in await asyncio.gather(*jobs):
+            if key == "hotlists":
+                if value is not None:
+                    data[key].append(value)
+            else:
+                data[key] = value
         return data
 
     async def _send_report(self, event: AstrMessageEvent):
@@ -1919,12 +1949,16 @@ class DailyReportPlugin(Star):
             return data
         n = self._to_int(self.config.get("anime_cover_max", 8), 8)
         sub = items[:n] if n > 0 else items
-        covers = []
-        for it in sub:
+        slots = asyncio.Semaphore(4)
+
+        async def cover(it):
             name = it.get("name", "") if isinstance(it, dict) else str(it)
             url = it.get("cover", "") if isinstance(it, dict) else ""
-            img = await self._fetch_image_b64(url) if url else ""
-            covers.append({"name": name, "img": img})
+            async with slots:
+                img = await self._fetch_image_b64(url) if url else ""
+            return {"name": name, "img": img}
+
+        covers = await asyncio.gather(*(cover(it) for it in sub))
         ok = sum(1 for c in covers if c["img"])
         logger.info(f"[dailyreport][anime] 封面内嵌 {ok}/{len(covers)} 成功")
         na = dict(anime)
@@ -2011,26 +2045,26 @@ class DailyReportPlugin(Star):
         proxy = str(self.config.get("proxy", "") or "").strip() or None
         timeout = aiohttp.ClientTimeout(total=max(1, self._to_int(self.config.get("timeout", 20), 20)))
         try:
-            async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-                async with session.get(url, headers=headers, proxy=proxy) as response:
-                    if response.status != 200:
-                        return "", f"图片下载失败（HTTP {response.status}）"
-                    raw = bytearray()
-                    async for chunk in response.content.iter_chunked(65536):
-                        raw.extend(chunk)
-                        if len(raw) > 4_000_000:
-                            return "", "海报文件超过 4 MB"
-                    raw = bytes(raw)
-                    mime = ("image/webp" if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP" else
-                            "image/png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else
-                            "image/jpeg" if raw.startswith(b"\xff\xd8") else
-                            "image/gif" if raw.startswith((b"GIF87a", b"GIF89a")) else "")
-                    if not mime:
-                        return "", "图片地址没有返回有效海报"
-                    image = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
-                    if ttl > 0:
-                        self._cache_set(key, image)
-                    return image, "已加载"
+            session = self._http_session()
+            async with session.get(url, headers=headers, proxy=proxy, timeout=timeout) as response:
+                if response.status != 200:
+                    return "", f"图片下载失败（HTTP {response.status}）"
+                raw = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    raw.extend(chunk)
+                    if len(raw) > 4_000_000:
+                        return "", "海报文件超过 4 MB"
+                raw = bytes(raw)
+                mime = ("image/webp" if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP" else
+                        "image/png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else
+                        "image/jpeg" if raw.startswith(b"\xff\xd8") else
+                        "image/gif" if raw.startswith((b"GIF87a", b"GIF89a")) else "")
+                if not mime:
+                    return "", "图片地址没有返回有效海报"
+                image = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
+                if ttl > 0:
+                    self._cache_set(key, image)
+                return image, "已加载"
         except asyncio.TimeoutError:
             return "", "海报图片下载超时"
         except Exception as exc:  # noqa: BLE001
@@ -2046,23 +2080,27 @@ class DailyReportPlugin(Star):
             cached = self._cache_get(ckey, max(ttl, 21600))  # 封面内容不变，至少缓存 6h
             if cached is not None:
                 return cached
-        timeout = aiohttp.ClientTimeout(total=self._to_int(self.config.get("timeout", 20), 20))
+        timeout = aiohttp.ClientTimeout(total=max(1, self._to_int(self.config.get("timeout", 20), 20)))
         proxy = str(self.config.get("proxy", "") or "").strip() or None
         try:
-            async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as s:
-                async with s.get(url, headers={"User-Agent": BROWSER_UA}, proxy=proxy) as r:
-                    if r.status != 200:
+            s = self._http_session()
+            async with s.get(url, headers={"User-Agent": BROWSER_UA}, proxy=proxy, timeout=timeout) as r:
+                if r.status != 200:
+                    return ""
+                raw = bytearray()
+                async for chunk in r.content.iter_chunked(65536):
+                    raw.extend(chunk)
+                    if len(raw) > 4_000_000:
                         return ""
-                    raw = await r.read()
-                    if not raw or len(raw) > 4_000_000:
-                        return ""
-                    ct = r.headers.get("Content-Type", "") or "image/jpeg"
-                    if "image" not in ct:
-                        ct = "image/jpeg"
-                    out = f"data:{ct};base64," + base64.b64encode(raw).decode("ascii")
-                    if ttl > 0:
-                        self._cache_set(ckey, out)
-                    return out
+                if not raw:
+                    return ""
+                ct = r.headers.get("Content-Type", "") or "image/jpeg"
+                if "image" not in ct:
+                    ct = "image/jpeg"
+                out = f"data:{ct};base64," + base64.b64encode(raw).decode("ascii")
+                if ttl > 0:
+                    self._cache_set(ckey, out)
+                return out
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[dailyreport][anime] 封面下载失败 {url}: {e!r}")
             return ""
@@ -2588,15 +2626,15 @@ class DailyReportPlugin(Star):
             raise ValueError("订阅地址必须是 HTTP(S) URL")
         timeout = aiohttp.ClientTimeout(total=max(1, min(60, self._to_int(self.config.get("timeout", 20), 20))))
         proxy = str(self.config.get("proxy", "") or "").strip() or None
-        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-            async with session.get(url, headers={"User-Agent": _UA, "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"}, proxy=proxy) as response:
-                response.raise_for_status()
-                raw = bytearray()
-                async for chunk in response.content.iter_chunked(65536):
-                    raw.extend(chunk)
-                    if len(raw) > MAX_FEED_BYTES:
-                        raise ValueError("订阅内容超过 2 MB")
-                return bytes(raw)
+        session = self._http_session()
+        async with session.get(url, headers={"User-Agent": _UA, "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"}, proxy=proxy, timeout=timeout) as response:
+            response.raise_for_status()
+            raw = bytearray()
+            async for chunk in response.content.iter_chunked(65536):
+                raw.extend(chunk)
+                if len(raw) > MAX_FEED_BYTES:
+                    raise ValueError("订阅内容超过 2 MB")
+            return bytes(raw)
 
     async def _touhou_data(self):
         sources = self.config.get("touhou_sources", DEFAULT_TOUHOU_SOURCES)
@@ -2612,16 +2650,22 @@ class DailyReportPlugin(Star):
         if cached is not None:
             return await self._translate_touhou_data(cached)
         entries, warnings = [], []
-        for source in sources:
+
+        async def read_source(source):
             name, sep, url = str(source).partition("|")
             if not sep:
                 url, name = name, "东方 Project 订阅"
             name, url = name.strip() or "东方 Project 订阅", url.strip()
             try:
-                entries.extend(parse_feed(await self._touhou_feed(url), name, url))
+                return parse_feed(await self._touhou_feed(url), name, url), None
             except Exception as exc:  # noqa: BLE001 - isolate each source
-                warnings.append(f"{name}（{type(exc).__name__}）")
                 logger.warning(f"[dailyreport][touhou] {name} 读取失败：{type(exc).__name__}")
+                return [], f"{name}（{type(exc).__name__}）"
+
+        for batch, warning in await asyncio.gather(*(read_source(src) for src in sources)):
+            entries.extend(batch)
+            if warning:
+                warnings.append(warning)
         items = select_entries(entries, limit)
         result = {"items": items, "warnings": warnings,
                   "error": "；".join(warnings) if warnings and not items else None}
@@ -2712,8 +2756,16 @@ class DailyReportPlugin(Star):
             lines.append("部分订阅源暂不可用，以上为成功读取的内容。")
         return "\n".join(lines)
 
+    def _http_session(self):
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(limit=12, limit_per_host=4),
+                cookie_jar=aiohttp.DummyCookieJar(), trust_env=True,
+            )
+        return self._session
+
     async def _get_json(self, url, ua=None, retries=1, extra_headers=None, proxy=None):
-        timeout = aiohttp.ClientTimeout(total=self._to_int(self.config.get("timeout", 20), 20))
+        timeout = aiohttp.ClientTimeout(total=max(1, self._to_int(self.config.get("timeout", 20), 20)))
         headers = {"User-Agent": ua or _UA, "Accept": "application/json, text/plain, */*"}
         if extra_headers:
             headers.update({k: v for k, v in extra_headers.items() if v})
@@ -2722,9 +2774,9 @@ class DailyReportPlugin(Star):
         for attempt in range(max(1, retries + 1)):
             try:
                 # trust_env=True 让 aiohttp 读取 HTTP(S)_PROXY 环境变量；proxy 为显式代理（优先）
-                async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as s:
-                    async with s.get(url, headers=headers, proxy=proxy) as r:
-                        return await r.json(content_type=None)
+                s = self._http_session()
+                async with s.get(url, headers=headers, proxy=proxy, timeout=timeout) as r:
+                    return await r.json(content_type=None)
             except Exception as e:  # noqa: BLE001  # 偶发 5xx/超时，重试一次
                 last = e
                 if attempt < retries:
@@ -2795,4 +2847,9 @@ class DailyReportPlugin(Star):
                 self._scheduler = None
         except Exception:  # noqa: BLE001
             pass
-
+        if self._report_task is not None:
+            task = self._report_task
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if self._session is not None:
+            await self._session.close()

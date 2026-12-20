@@ -154,6 +154,11 @@
     "description": "每个热榜显示条数",
     "default": 5
   },
+  "push_interval": {
+    "type": "int",
+    "description": "群发间隔（秒，1 到 300）",
+    "default": 10
+  },
   "timeout": {
     "type": "int",
     "description": "单个数据源请求超时（秒）",
