@@ -1,0 +1,312 @@
+{
+  "report_title": {
+    "type": "string",
+    "description": "日报标题",
+    "default": "灵梦的神社日报"
+  },
+  "report_theme": {
+    "type": "string",
+    "description": "日报图片主题",
+    "hint": "reimu：博丽灵梦浅色神社长日报，朱红、樱粉和淡紫卡片，人物插画离线内嵌。chino：智乃蓝白手账；night：智乃星夜；murasame：丛雨和风；plain：文字转图；auto：白天智乃、夜间星夜。",
+    "default": "reimu",
+    "options": [
+      "auto",
+      "chino",
+      "reimu",
+      "night",
+      "murasame",
+      "plain"
+    ]
+  },
+  "night_start_hour": {
+    "type": "int",
+    "description": "夜间主题起始小时（report_theme=auto 时生效）",
+    "hint": "24 小时制。从这个点（含）开始用星空深色主题。默认 18（晚 6 点）。",
+    "default": 18
+  },
+  "night_end_hour": {
+    "type": "int",
+    "description": "夜间主题结束小时（report_theme=auto 时生效）",
+    "hint": "24 小时制。到这个点（不含）为止仍是夜间，之后回到浅色。默认 6（早 6 点）。即夜间默认是 18:00–次日 6:00。",
+    "default": 6
+  },
+  "report_as_image": {
+    "type": "bool",
+    "description": "把完整日报渲染成一张图片发送",
+    "hint": "开启（默认）后，/日报、定时推送、AI 取整份日报时会把所有板块渲染成一张图片发出。依赖 AstrBot 的渲染能力（html_render / text_to_image）。渲染失败会自动退回文字。关闭则发文字。/每日新闻、/今日番剧 等单板块指令仍发文字。",
+    "default": true
+  },
+  "render_scale": {
+    "type": "float",
+    "description": "渲染精度/缩放（主题卡片）",
+    "hint": "主题图片缩放精度，1.0~4.0；建议 2.0。",
+    "default": 2.0
+  },
+  "show_calendar": {
+    "type": "bool",
+    "description": "日报包含『日历 / 农历』板块",
+    "default": true
+  },
+  "show_news": {
+    "type": "bool",
+    "description": "日报包含『每日新闻』板块",
+    "default": true
+  },
+  "show_anime": {
+    "type": "bool",
+    "description": "日报包含『今日番剧』板块",
+    "default": true
+  },
+  "show_hotlists": {
+    "type": "bool",
+    "description": "日报包含『各站热榜』板块",
+    "default": true
+  },
+  "alapi_token": {
+    "type": "string",
+    "description": "ALAPI Token（新闻+热榜需要）",
+    "hint": "新闻和热榜默认走 ALAPI（alapi.cn），需先在 alapi.cn 注册账号、在用户中心创建 token 填到这里。番剧不需要。免费额度约 200 次/天，每次 /日报 约消耗 4 次。",
+    "default": ""
+  },
+  "news_api": {
+    "type": "string",
+    "description": "每日新闻 API",
+    "hint": "默认 ALAPI 早报：https://v3.alapi.cn/api/zaobao （返回 15 条新闻 + 微语 + 配图，需 alapi_token）。也可换其它 60s 兼容接口。",
+    "default": "https://v3.alapi.cn/api/zaobao"
+  },
+  "news_mode": {
+    "type": "string",
+    "description": "新闻模式：json 或 image",
+    "hint": "json：解析新闻文字列表（并附配图）；image：把 news_api 当成一张图片直接发出（此时 news_api 要填返回图片的接口）。",
+    "default": "json",
+    "options": [
+      "json",
+      "image"
+    ]
+  },
+  "news_with_image": {
+    "type": "bool",
+    "description": "json 模式下附带新闻配图",
+    "default": true
+  },
+  "news_max": {
+    "type": "int",
+    "description": "新闻最多显示条数（0 = 全部）",
+    "default": 0
+  },
+  "bangumi_api": {
+    "type": "string",
+    "description": "番剧日历 API（Bangumi）",
+    "hint": "默认使用 Bangumi 官方每日放送接口，返回一周放送表，插件自动取今天。",
+    "default": "https://api.bgm.tv/calendar"
+  },
+  "bangumi_ua": {
+    "type": "string",
+    "description": "Bangumi User-Agent（强烈建议填）",
+    "hint": "Bangumi 要求 UA 为「开发者ID/应用名(项目主页)」格式，否则可能被限流/返回空。建议用你自己的 GitHub 或 Bangumi 用户名，例如：yourname/astrbot-dailyreport (https://github.com/yourname)。留空则用插件内置默认（也合规，但用你自己的更稳）。切勿用 Bangumi/1.0、应用名/版本号 这类被禁格式。",
+    "default": ""
+  },
+  "bangumi_token": {
+    "type": "string",
+    "description": "Bangumi Access Token（可选，更稳）",
+    "hint": "在 https://next.bgm.tv/demo/access-token 申请个人令牌填到这里。带 token 的请求限流更宽松，番剧更不易拿到空数据。番剧接口本身公开、不填也能用。",
+    "default": ""
+  },
+  "anime_max": {
+    "type": "int",
+    "description": "番剧最多显示数量（0 = 全部）",
+    "default": 0
+  },
+  "anime_covers": {
+    "type": "bool",
+    "description": "番剧显示封面图（仅图片卡片）",
+    "hint": "开启后 /日报 卡片里的番剧会显示封面缩略图。封面会下载后内嵌进图片（走 proxy），所以即使渲染用的浏览器不能直连 bgm 也能正常显示。关闭则只显示番名文字。",
+    "default": true
+  },
+  "anime_cover_max": {
+    "type": "int",
+    "description": "番剧封面最多下载几张",
+    "hint": "封面需要逐张下载，太多会拖慢 /日报 生成速度。默认 8。",
+    "default": 8
+  },
+  "anime_image": {
+    "type": "bool",
+    "description": "/今日番剧 用图片卡片输出",
+    "hint": "开启后 /今日番剧（/番剧 /新番）只发一张图片卡片（封面+番名），主题跟随 report_theme（auto 时按时间自动浅色/深色）。关闭则发纯文字列表。封面数量受 anime_cover_max 限制。默认开启。渲染失败会自动退回纯文字。",
+    "default": true
+  },
+  "hotlist_base": {
+    "type": "string",
+    "description": "热榜 API 基址（用站点名拼接时才用到）",
+    "hint": "ALAPI v3 已把热榜拆成每个站点独立端点（如微博 https://v3.alapi.cn/api/new/wbtop），不再是 /api/tophub?type=。所以推荐在下面 hotlist_sources 里直接填每个站点的完整 URL，本项可留默认。若想用「基址+站点名」式的聚合接口，可设为 https://api.vvhan.com/api/hotlist（无需 token，配合 hotlist_sources 用 wbHot/zhihuHot/bili）。",
+    "default": "https://api.vvhan.com/api/hotlist"
+  },
+  "hotlist_sources": {
+    "type": "list",
+    "description": "热榜来源（每行一个）",
+    "hint": "每行可填：①完整 URL（推荐，ALAPI v3 每站一个端点，含 alapi 自动加 token+num）；②『名称|URL』自定义显示名；③站点名（拼到 hotlist_base）。ALAPI v3 微博热搜已确认为 https://v3.alapi.cn/api/new/wbtop ；知乎/B站等请到 alapi.cn 对应产品的「接口文档」页复制各自接口地址，按『知乎|地址』填入。也可整体改用 vvhan：把上面 hotlist_base 设为 https://api.vvhan.com/api/hotlist，本项填 wbHot、zhihuHot、bili（无需 token）。",
+    "default": [
+      "微博热搜|https://v3.alapi.cn/api/new/wbtop"
+    ]
+  },
+  "hotlist_count": {
+    "type": "int",
+    "description": "每个热榜显示条数",
+    "default": 5
+  },
+  "timeout": {
+    "type": "int",
+    "description": "单个数据源请求超时（秒）",
+    "default": 20
+  },
+  "proxy": {
+    "type": "string",
+    "description": "HTTP 代理（可选，解决无法直连 Bangumi 等）",
+    "hint": "若服务器无法直连 api.bgm.tv（番剧超时），但你有 Clash/V2Ray 等代理，填本地代理地址，所有请求都会走它。如 http://127.0.0.1:7890 （Clash 默认混合端口）。留空则不走代理（也会尝试读取系统 HTTP(S)_PROXY 环境变量）。注意只支持 http 代理；SOCKS 代理请用 Clash 的混合/http 端口。",
+    "default": ""
+  },
+  "cache_ttl": {
+    "type": "int",
+    "description": "缓存有效期（秒，0=关闭缓存）",
+    "hint": "同一天、该秒数内重复请求 /日报、/每日新闻 等会直接用缓存，不再重复请求接口、不再重复下载番剧封面，显著加快速度、减少 API 调用。默认 900（15 分钟）。新闻/番剧每天更新，设大一些也无妨；热榜变化较快，想更新及时可设小（如 300）。封面按图片地址额外缓存至少 6 小时。设 0 则每次都实时请求。",
+    "default": 900
+  },
+  "show_progress": {
+    "type": "bool",
+    "description": "执行 /日报 时先回一句『正在生成』",
+    "default": true
+  },
+  "push_enabled": {
+    "type": "bool",
+    "description": "启用每日定时推送（需安装 apscheduler）",
+    "hint": "打开后每天到 push_time 会向「订阅QQ群号」和「其他订阅会话」中的目标推送。同一目标合并去重；修改后保存并重载插件。",
+    "default": false
+  },
+  "push_time": {
+    "type": "string",
+    "description": "每日推送时间（24 小时制 HH:MM）",
+    "default": "08:00"
+  },
+  "push_group_ids": {
+    "type": "list",
+    "description": "订阅QQ群号（每行一个）",
+    "hint": "直接填写需要每天接收日报的 QQ 群号，如 123456789。机器人必须已加入该群；仅一个 OneBot/NapCat 连接时自动识别。多账号可填 平台ID|群号，如 qq_main|123456789，或设置下面的订阅群平台 ID。删除群号后保存并重载即可取消该项订阅。",
+    "default": []
+  },
+  "push_group_platform_id": {
+    "type": "string",
+    "description": "订阅群的平台 ID（单账号可留空）",
+    "hint": "填写 AstrBot 机器人连接中的平台 ID，不是机器人QQ号；可在目标群发送 /日报状态 查看「当前平台 ID」。多个 OneBot 连接时必须明确指定；也可在每行群号前写 平台ID|群号。",
+    "default": ""
+  },
+  "push_targets": {
+    "type": "list",
+    "description": "其他订阅会话／完整会话 ID（兼容原订阅）",
+    "hint": "兼容原配置，每行一个完整 UMO：平台ID:GroupMessage:群号。私聊为 平台ID:FriendMessage:用户ID。普通 QQ 群可改填上面的订阅QQ群号；QQ 群内 /日报订阅 会写入群号列表，私聊及其他平台写入本列表。与群号列表合并去重。",
+    "default": []
+  },
+  "show_touhou": {
+    "type": "bool",
+    "description": "日报包含东方 Project 资讯",
+    "default": true
+  },
+  "touhou_max": {
+    "type": "int",
+    "description": "东方资讯最多显示条数（1–20）",
+    "default": 5
+  },
+  "touhou_sources": {
+    "type": "list",
+    "description": "东方资讯 RSS / Atom 来源",
+    "hint": "每行填写 名称|RSS地址 或直接填写 RSS/Atom 地址，最多读取 4 个来源。默认东方四方山新闻（日文原文），可换成中文订阅；按日期排序、原文链接去重，翻译由 touhou_translate 控制。留空恢复默认。沿用 timeout / proxy / cache_ttl 配置。",
+    "default": [
+      "东方四方山新闻（日文原文）|https://touhou-project.news/feed.rss"
+    ]
+  },
+  "touhou_translate": {
+    "type": "bool",
+    "description": "东方资讯标题翻译成简体中文",
+    "hint": "使用 AstrBot 已配置的聊天模型批量翻译并缓存；没有模型或翻译失败时显示原文。",
+    "default": true
+  },
+  "touhou_translation_provider_id": {
+    "type": "string",
+    "description": "东方资讯翻译模型的 Provider ID（可选）",
+    "hint": "留空使用 AstrBot 全局默认聊天模型；也可填写已配置的聊天模型 Provider ID。命令和定时推送使用同一设置。",
+    "default": ""
+  },
+  "touhou_translation_show_original": {
+    "type": "bool",
+    "description": "翻译后同时显示原标题",
+    "default": true
+  },
+  "touhou_translation_timeout": {
+    "type": "int",
+    "description": "东方资讯翻译超时（秒，5–120）",
+    "default": 45
+  },
+  "show_touhou_events": {
+    "type": "bool",
+    "description": "日报包含东方 Only／主题漫展",
+    "default": true
+  },
+  "touhou_event_days": {
+    "type": "int",
+    "description": "东方漫展向后查询多少天（1–365）",
+    "default": 60
+  },
+  "touhou_event_max": {
+    "type": "int",
+    "description": "东方漫展最多显示多少场（1–20）",
+    "default": 5
+  },
+  "touhou_event_regions": {
+    "type": "list",
+    "description": "东方漫展地区关键词（留空全国）",
+    "hint": "例如填 浙江、台州、杭州、上海；多个关键词之间为或关系。在来源地点或活动名称中匹配。可单独发送 /东方漫展 浙江，或 /东方漫展 全国。",
+    "default": []
+  },
+  "touhou_event_types": {
+    "type": "list",
+    "description": "东方活动类型（留空包含全部类型）",
+    "hint": "默认只显示展会（含聚会/展会等混合类型）。想看茶会/同好聚会可增加 聚会；也支持 LIVE、音乐会 等来源类型。",
+    "default": [
+      "展会"
+    ]
+  },
+  "touhou_events_api": {
+    "type": "string",
+    "description": "东方漫展日程接口（THBWiki MediaWiki Parse JSON）",
+    "hint": "使用 THBWiki 日程表 API；沿用 proxy、timeout、cache_ttl，自动过滤已过期与非中国地区活动。",
+    "default": "https://thwiki.cc/api.php?action=parse&page=%E6%97%A5%E7%A8%8B%E8%A1%A8&prop=text&format=json&formatversion=2"
+  },
+  "touhou_event_covers": {
+    "type": "bool",
+    "description": "东方漫展活动卡片显示海报头图",
+    "hint": "整份日报和单独 /东方漫展 图片卡片均显示海报；加载失败会显示具体状态，可发送 /漫展海报诊断 排查。",
+    "default": true
+  },
+  "touhou_event_cover_max": {
+    "type": "int",
+    "description": "每份日报最多加载几场活动海报（0–10）",
+    "default": 5
+  },
+  "touhou_event_cover_height": {
+    "type": "int",
+    "description": "活动海报头图高度（CSS 像素，120–800）",
+    "hint": "默认 300，完整显示海报，不裁切宣传文字。最终像素尺寸随 render_scale 放大。",
+    "default": 300
+  },
+  "touhou_events_image": {
+    "type": "bool",
+    "description": "单独 /东方漫展 输出图片卡片",
+    "hint": "默认开启，包含海报和活动信息，并附可点击详情链接；关闭后只发文字。",
+    "default": true
+  },
+  "touhou_event_cover_timeout": {
+    "type": "int",
+    "description": "全部活动海报加载总超时（秒，5–180）",
+    "hint": "默认 60 秒；单个请求仍使用通用 timeout。超时后保留已加载图片，并显示其余活动的加载状态。",
+    "default": 60
+  }
+}
