@@ -25,6 +25,7 @@
   </article>
   {% endif %}
   {% else %}<div style="font-size:13px;line-height:1.8;">{% if touhou_events.error %}获取失败：{{ touhou_events.error|e }}{% else %}当前来源在此日期和地区范围内暂无已收录的展会。{% endif %}</div>{% endfor %}
-  <p style="font-size:10px;line-height:1.8;margin:10px 0 0;">来源：{{ touhou_events.source_name|default("THBWiki 日程表")|e }}{% if touhou_events.source_note %}（备用）{% endif %} · {{ touhou_events.checked_date|e }} 查询 · 出发前请查看详情确认安排。<br>详情网址见各活动卡片；支持 /东方漫展 浙江。</p>
+  {% if touhou_events.cancelled_note %}<p style="font-size:12px;color:#994455;">{{ touhou_events.cancelled_note|e }}</p>{% endif %}
+  <p style="font-size:10px;line-height:1.8;margin:10px 0 0;">来源：{{ touhou_events.source_name|default("THBWiki 日程表")|e }}{% if touhou_events.source_note and touhou_events.source_name == "THBWiki 日程表" %}（备用）{% endif %} · {{ touhou_events.checked_date|e }} 查询 · 出发前请查看详情确认安排。<br>详情网址见各活动卡片；支持 /东方漫展 浙江。</p>
 </section>
 {% endif %}

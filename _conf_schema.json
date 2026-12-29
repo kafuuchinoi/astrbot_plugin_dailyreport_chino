@@ -320,7 +320,7 @@
   "touhou_events_source": {
     "type": "string",
     "description": "东方漫展来源",
-    "hint": "auto：优先叮铃铃·东方市场，访问受限、超时或无法解析时才改用 THBWiki；market：仅东方市场；thbwiki：仅 THBWiki。发送 /漫展海报诊断 查看本次来源。",
+    "hint": "auto：优先叮铃铃·东方市场，读取失败或指定地区无匹配时补查 THBWiki；market：仅东方市场；thbwiki：仅 THBWiki。发送 /漫展海报诊断 查看本次来源。",
     "default": "auto",
     "options": ["auto", "market", "thbwiki"]
   },

@@ -26,6 +26,8 @@ _PROVINCES = dict(zip(
     "11 12 13 14 15 21 22 23 31 32 33 34 35 36 37 41 42 43 44 45 46 50 51 52 53 54 61 62 63 64 65 71 81 82".split(),
     "北京 天津 河北 山西 内蒙古 辽宁 吉林 黑龙江 上海 江苏 浙江 安徽 福建 江西 山东 河南 湖北 湖南 广东 广西 海南 重庆 四川 贵州 云南 西藏 陕西 甘肃 青海 宁夏 新疆 台湾 香港 澳门".split(),
 ))
+_ZJ_CODES = {f"33{i:02d}": "-" + name + "市" for i, name in enumerate(
+    "杭州 宁波 温州 嘉兴 湖州 绍兴 金华 衢州 舟山 台州 丽水".split(), 1)}
 _CSS_IMAGE = re.compile(r"""background(?:-image)?\s*:[^;]*?url\(\s*['"]?([^'")]+)""", re.I)
 _LOGIN = re.compile(r"(?:^|/)(?:login|sign-in|signin|auth)(?:/|$)", re.I)
 
@@ -83,11 +85,12 @@ def _card_info(text, year):
         return None
     place = text[location.start():date.start()].strip()
     if place.startswith("CHN-"):
-        place = "中国-" + _PROVINCES.get(place[4:6], "地区待确认") + "（" + place + "）"
+        city = _ZJ_CODES.get(place.split("-")[-1][:4], "")
+        place = "中国-" + _PROVINCES.get(place[4:6], "地区待确认") + city + "（" + place + "）"
     return title, start.isoformat(), place, category["theme"], category["kind"]
 
 
-def parse_market(html, today, base_url=MARKET_URL):
+def parse_market(html, today, base_url=MARKET_URL, *, include_cancelled=False):
     """Match the smallest complete card, even when its fields use separate tags."""
     if not html or len(html) > MAX_PAGE:
         raise MarketError("活动页面为空或过大")
@@ -128,15 +131,17 @@ def parse_market(html, today, base_url=MARKET_URL):
                     break
                 card = parent
                 text = outer
-            if "已取消" in text:
+            cancelled = "已取消" in text
+            if cancelled and not include_cancelled:
                 break
             links = ([card] if card.has_attr("href") else []) + card.select("[href]")
             url = next((link for a in links if (link := market_link(a.get("href"), base_url))
                         and not _LOGIN.search(urlsplit(link).path)), base_url)
+            title = title.removeprefix("已取消").strip()
             key = date, title, location, url
             if key not in seen:
                 seen.add(key)
-                events.append({"title": title, "date": date, "country": "中国", "location": location,
+                events.append({"cancelled": cancelled, "title": title, "date": date, "country": "中国", "location": location,
                                "kind": kind, "url": url, "list_only": url == base_url,
                                "market_poster": _poster(card, base_url)})
             break
@@ -207,10 +212,10 @@ async def fetch_market_events(session, today, timeout, proxy):
         raise MarketError("活动页重定向次数过多")
     html = raw.decode("utf-8-sig", errors="replace")
     try:
-        return await asyncio.to_thread(parse_market, html, today, url)
+        return await asyncio.to_thread(parse_market, html, today, url, include_cancelled=True)
     except UnrenderedList:
         if (not re.search(r"""id=["'](?:app|root|__nuxt|__next)["']""", html, re.I)
                 or not re.search(r"<script\b[^>]*\bsrc=", html, re.I)):
             raise
     rendered, final_url = await _render_public_list(url, timeout, proxy)
-    return await asyncio.to_thread(parse_market, rendered, today, final_url)
+    return await asyncio.to_thread(parse_market, rendered, today, final_url, include_cancelled=True)

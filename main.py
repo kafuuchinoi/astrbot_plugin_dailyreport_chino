@@ -60,7 +60,7 @@ BGM_UA = "kafuuchinoi/astrbot_plugin_dailyreport_chino (https://github.com/kafuu
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 # 显式版本号，便于用户在输出里确认当前加载的是哪一版
-VERSION = "v3.4.0"
+VERSION = "v3.4.1"
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 DAILY_LAYOUT = (PLUGIN_DIR / "templates" / "daily.html").read_text(encoding="utf-8")
@@ -1273,6 +1273,8 @@ class DailyReportPlugin(Star):
                  f"海报开关：{'开启' if self.config.get('touhou_event_covers', True) else '关闭'}",
                  f"海报数量上限：{self.config.get('touhou_event_cover_max', 5)}",
                  section.get("cover_summary", "没有可加载的活动")]
+        if data.get("cancelled_note"):
+            lines.append(data["cancelled_note"])
         if data.get("source_note"):
             lines.append(data["source_note"])
         if data.get("error"):
@@ -2483,6 +2485,8 @@ class DailyReportPlugin(Star):
                   "checked_date": today.isoformat()}
         source = self.config.get("touhou_events_source", "auto")
         result.update(source_name=MARKET_NAME, source_url=MARKET_URL, source_note="")
+        regional_retry = False
+        cancelled = []
         if source != "thbwiki":
             try:
                 events = await self._market_schedule(today)
@@ -2494,8 +2498,18 @@ class DailyReportPlugin(Star):
                     return result
                 result["source_note"] = f"东方市场：{reason}，已尝试备用源。"
             else:
-                result["items"] = filter_events(events, today=today, days=days, limit=limit, regions=regions, types=types)
-                return result
+                filters = dict(today=today, days=days, limit=limit, regions=regions, types=types)
+                result["items"] = filter_events([e for e in events if not e.get("cancelled")], **filters)
+                if not regions:
+                    return result
+                cancelled = filter_events([e for e in events if e.get("cancelled")], **filters)
+                if cancelled:
+                    result["cancelled_note"] = "东方市场标注已取消：" + "；".join(
+                        f"{e['date']} {e['title']}" for e in cancelled[:3])
+                if result["items"] or source == "market":
+                    return result
+                regional_retry = True
+                result["source_note"] = "东方市场该地区无匹配场次，已补查 THBWiki。"
 
         result.update(source_name="THBWiki 日程表", source_url=SCHEDULE_URL)
         url = str(self.config.get("touhou_events_api", "") or DEFAULT_EVENTS_API).strip()
@@ -2511,10 +2525,24 @@ class DailyReportPlugin(Star):
                     content = content.get("*")
                 events = parse_schedule(content)
                 self._cache_set(key, events)
+            if regional_retry and cancelled:
+                # Avoid re-listing a cancelled show under an older Wiki title.
+                def blocked(row):
+                    name = re.sub(r"[^\w]", "", row["title"]).casefold()
+                    for c in cancelled:
+                        other = re.sub(r"[^\w]", "", c["title"]).casefold()
+                        if c["date"] == row["date"] and name and other and (other in name or name in other):
+                            return True
+                    return False
+                events = [row for row in events if not blocked(row)]
             result["items"] = filter_events(events, today=today, days=days, limit=limit, regions=regions, types=types)
         except Exception as exc:  # noqa: BLE001 - keep other report sections available
             logger.warning(f"[dailyreport][touhou-events] 日程读取失败：{type(exc).__name__}")
-            result["error"] = f"THBWiki 日程读取失败（{type(exc).__name__}）"
+            if regional_retry:
+                result.update(source_name=MARKET_NAME, source_url=MARKET_URL,
+                              source_note="东方市场该地区无匹配场次，THBWiki 补查失败。")
+            else:
+                result["error"] = f"THBWiki 日程读取失败（{type(exc).__name__}）"
         return result
 
     async def _market_schedule(self, today):
@@ -2561,6 +2589,8 @@ class DailyReportPlugin(Star):
         source_name = data.get("source_name", "THBWiki 日程表")
         source_url = data.get("source_url", SCHEDULE_URL)
         lines.append(f"来源：{source_name} · {data['checked_date']} 查询\n{source_url}\n出发前请查看详情确认安排。")
+        if data.get("cancelled_note"):
+            lines.append(data["cancelled_note"])
         if data.get("source_note"):
             lines.append(data["source_note"])
         return "\n".join(lines)

@@ -73,8 +73,12 @@ def filter_events(events, *, today=None, days=60, limit=5, regions=(), types=("�
             continue
         if wanted and not any(type_key(kind) in wanted for kind in item["kind"].split("/")):
             continue
-        where=item["location"]+" "+item["title"]
-        if regions and not any(region.casefold() in where.casefold() for region in regions):
+        where = re.sub(r"[\s·/－—-]+", "", item["location"]+" "+item["title"]).casefold()
+        if any(city in item["location"] for city in ("杭州","宁波","温州","嘉兴","湖州","绍兴","金华","衢州","舟山","台州","丽水","温岭")):
+            where += "浙江"
+        if regions and not any(region.casefold() in where or
+                               (len(region)>2 and region[-1] in "省市" and region[:-1].casefold() in where)
+                               for region in regions):
             continue
         key=(item["date"],item["url"],(item["title"], item["location"]) if item.get("list_only") else ())
         if key in seen:

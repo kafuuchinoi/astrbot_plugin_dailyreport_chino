@@ -126,7 +126,7 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
                 render.assert_not_awaited()
 
     async def test_default_market_retains_empty_filters_and_caches(self):
-        h=namespace["Harness"]();h.config={};h._cache={};h._http_session=MagicMock()
+        h=namespace["Harness"]();h.config={"touhou_events_source":"market"};h._cache={};h._http_session=MagicMock()
         h._get_json=AsyncMock(side_effect=AssertionError("unexpected fallback"))
         today=datetime.date(2026,12,29)
         rows=market.parse_market("<div>冬日茶会中国-浙江省-台州市12月30日 UTC+0800东方・即卖会・45 人</div>",today)
@@ -141,6 +141,22 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("THBWiki",h._touhou_events_text(one))
             fetch.assert_awaited_once()
             h._get_json.assert_not_awaited()
+
+    async def test_regional_retry_and_cancelled_notice(self):
+        h=namespace["Harness"]();h.config={"touhou_event_types":["展会","聚会"]};h._cache={}
+        today=datetime.date(2026,12,29)
+        rows=market.parse_market("<div>已取消宁波Only中国-浙江省-宁波市2027年1月2日 UTC+0800东方・即卖会・400 人</div>",today,include_cancelled=True)
+        h._market_schedule=AsyncMock(return_value=rows)
+        wiki='<h2><span class="mw-headline">中国</span></h2><ul>'+item("2027年1月3日",location="台州市")+item("2027年1月2日",title="宁波Only",location="宁波市",url="/x")+item("2027年1月2日",title="新年茶会",location="宁波市",url="/y")+'</ul>' 
+        h._get_json=AsyncMock(return_value={"parse":{"text":wiki}})
+        with patch.dict(namespace,china_today=lambda:today):
+            self.assertFalse((await h._touhou_events_data())["items"])
+            h._get_json.assert_not_awaited()
+            result=await h._touhou_events_data("浙江")
+            self.assertEqual([x["location"] for x in result["items"]],["宁波市","台州市"])
+            self.assertIn("已取消",h._touhou_events_text(result))
+            self.assertIn("THBWiki",result["source_name"])
+            self.assertEqual([x["title"] for x in (await h._touhou_events_data("宁波"))["items"]], ["新年茶会"])
 
     async def test_access_denial_fallback_cooldown_and_market_only(self):
         h=namespace["Harness"]();h.config={};h._cache={};h._http_session=MagicMock()
