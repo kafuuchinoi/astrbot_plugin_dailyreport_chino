@@ -60,7 +60,7 @@ BGM_UA = "kafuuchinoi/astrbot_plugin_dailyreport_chino (https://github.com/kafuu
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 # 显式版本号，便于用户在输出里确认当前加载的是哪一版
-VERSION = "v3.4.1"
+VERSION = "v3.4.2"
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 DAILY_LAYOUT = (PLUGIN_DIR / "templates" / "daily.html").read_text(encoding="utf-8")
@@ -2506,10 +2506,22 @@ class DailyReportPlugin(Star):
                 if cancelled:
                     result["cancelled_note"] = "东方市场标注已取消：" + "；".join(
                         f"{e['date']} {e['title']}" for e in cancelled[:3])
+                if not result["items"]:
+                    # A successful market page can contain only the first batch of cards.
+                    try:
+                        extra = await self._market_schedule(today, homepage=True)
+                    except MarketError as exc:
+                        result["source_note"] = f"叮铃铃首页补查失败：{exc}"
+                    else:
+                        excluded = {(e["date"], e["title"]) for e in events + extra if e.get("cancelled")}
+                        active = [e for e in extra if (e["date"], e["title"]) not in excluded]
+                        result["items"] = filter_events(active, **filters)
+                        if result["items"]:
+                            result.update(source_name="叮铃铃 · 近期活动", source_url="https://dlcomic.com/")
                 if result["items"] or source == "market":
                     return result
                 regional_retry = True
-                result["source_note"] = "东方市场该地区无匹配场次，已补查 THBWiki。"
+                result["source_note"] += " 东方市场该地区无匹配场次，已补查 THBWiki。"
 
         result.update(source_name="THBWiki 日程表", source_url=SCHEDULE_URL)
         url = str(self.config.get("touhou_events_api", "") or DEFAULT_EVENTS_API).strip()
@@ -2545,12 +2557,12 @@ class DailyReportPlugin(Star):
                 result["error"] = f"THBWiki 日程读取失败（{type(exc).__name__}）"
         return result
 
-    async def _market_schedule(self, today):
+    async def _market_schedule(self, today, *, homepage=False):
         # Coalesce simultaneous commands; never cache an error as an empty schedule.
         if not hasattr(self, "_market_lock"):
             self._market_lock = asyncio.Lock()
         async with self._market_lock:
-            key = f"touhou-market:{today.year}"
+            key = f"touhou-market:{today.year}:{homepage}"
             ttl = self._cache_ttl()
             events = self._cache_get(key, ttl)
             if events is not None:
@@ -2561,7 +2573,7 @@ class DailyReportPlugin(Star):
             timeout = max(1, min(30, self._to_int(self.config.get("timeout", 20), 20)))
             proxy = str(self.config.get("proxy", "") or "").strip() or None
             try:
-                request = fetch_market_events(self._http_session(), today, timeout, proxy)
+                request = fetch_market_events(self._http_session(), today, timeout, proxy, homepage=homepage)
                 events = await asyncio.wait_for(request, timeout=timeout)
             except Exception as exc:
                 if isinstance(exc, MarketError):

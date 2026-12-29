@@ -139,8 +139,19 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(one["source_name"],market.MARKET_NAME)
             self.assertIn(market.MARKET_URL,h._touhou_events_text(one))
             self.assertNotIn("THBWiki",h._touhou_events_text(one))
-            fetch.assert_awaited_once()
+            self.assertEqual(fetch.await_count,2)
             h._get_json.assert_not_awaited()
+
+    async def test_taizhou_later_listing(self):
+        h=namespace["Harness"]()
+        h.config={"touhou_event_types":["展会","聚会"]}
+        today=datetime.date(2026,12,29)
+        rows=market.parse_market("<article>台州THP04·山海台缘绘<p>中国-浙江省-台州市2027年2月11日 UTC+0800东方・聚会・80 人</p></article>",today,"https://dlcomic.com/")
+        h._market_schedule=AsyncMock(side_effect=[[],rows])
+        with patch.dict(namespace,china_today=lambda:today):
+            result=await h._touhou_events_data("台州")
+        self.assertEqual(result["items"][0]["days_left"],44)
+        self.assertEqual(result["source_url"],"https://dlcomic.com/")
 
     async def test_regional_retry_and_cancelled_notice(self):
         h=namespace["Harness"]();h.config={"touhou_event_types":["展会","聚会"]};h._cache={}

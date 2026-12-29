@@ -110,7 +110,7 @@ def parse_market(html, today, base_url=MARKET_URL, *, include_cancelled=False):
         for card in marker.parents:
             if card.name in ("body", "html", "[document]"):
                 break
-            text = " ".join(card.stripped_strings)
+            text = " ".join(card.stripped_strings).replace("\u200b", "")
             if len(text) > 1200 or len(_LOCATION.findall(text)) > 1:
                 break
             record = _card_info(text, today.year)
@@ -187,10 +187,10 @@ async def _render_public_list(url, timeout, proxy):
             await browser.close()
 
 
-async def fetch_market_events(session, today, timeout, proxy):
+async def fetch_market_events(session, today, timeout, proxy, *, homepage=False):
     headers = {"User-Agent": "AstrBot-DailyReport/3.4 (+https://github.com/kafuuchinoi/astrbot_plugin_dailyreport_chino)",
                "Accept": "text/html", "Accept-Language": "zh-CN"}
-    url = MARKET_URL
+    url = "https://dlcomic.com/" if homepage else MARKET_URL
     for _ in range(3):
         async with session.get(url, headers=headers, proxy=proxy, allow_redirects=False) as response:
             if response.status in (301, 302, 303, 307, 308):
