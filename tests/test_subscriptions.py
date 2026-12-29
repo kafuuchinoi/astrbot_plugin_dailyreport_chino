@@ -1,6 +1,6 @@
 """Subscription routing tests. All platform IDs, group IDs and sends are fake."""
 import ast
-import asyncio
+from unittest.mock import AsyncMock
 import importlib.util
 import logging
 from pathlib import Path
@@ -10,12 +10,14 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('subscriptions_under_test',ROOT/'subscriptions.py')
 subscriptions=importlib.util.module_from_spec(spec);spec.loader.exec_module(subscriptions)
-ns=dict(subscriptions.__dict__,AstrMessageEvent=object,logger=logging.getLogger('subscription-test'))
+ns=dict(subscriptions.__dict__,asyncio=SimpleNamespace(sleep=AsyncMock()),AstrMessageEvent=object,logger=logging.getLogger('subscription-test'))
 tree=ast.parse((ROOT/'main.py').read_text(encoding='utf-8'))
 plugin=next(node for node in tree.body if isinstance(node,ast.ClassDef))
-names={'_target_list','_qq_platform_ids','_group_bindings','cmd_sub','cmd_unsub','_push_job'}
+names={'_to_int','_target_list','_qq_platform_ids','_group_bindings','cmd_sub','cmd_unsub','_push_job'}
 methods=[node for node in plugin.body if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and node.name in names]
-for node in methods:node.decorator_list=[]
+for node in methods:
+    if node.name != "_to_int":
+        node.decorator_list=[]
 cls=ast.ClassDef(name='Harness',bases=[],keywords=[],body=methods,decorator_list=[])
 exec(compile(ast.fix_missing_locations(ast.Module(body=[cls],type_ignores=[])),'actual_subscription_methods','exec'),ns)
 
@@ -78,7 +80,9 @@ class SubscriptionTests(unittest.IsolatedAsyncioTestCase):
         async def render(data):return 'fake-image'
         h.context.send_message=send;h._gather=gather;h._render_themed=render
         h._report_text=lambda data:'fake report';h._news_images=lambda data:[];h._img_chain=lambda src:src
+        ns["asyncio"].sleep.reset_mock()
         await h._push_job()
+        ns["asyncio"].sleep.assert_awaited_once_with(10)
         self.assertEqual(sent,['qq-main:GroupMessage:123456','other:FriendMessage:user'])
 
 if __name__=='__main__':unittest.main()

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;width:max-content;font:20px/1.65 "Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+main{
+ --ink:#422d30;--accent:#aa2c33;--soft:#fae8df;--rule:#e8d8ca;--paper:#fffaf1;--sub:#816556;
+ width:720px;zoom:{{ scale|default(2) }};background:var(--paper);color:var(--ink);
+ overflow-wrap:anywhere;border-top:7px solid var(--accent)
+}
+.cafe{--ink:#293b57;--accent:#355e97;--soft:#e7effa;--rule:#d6dfea;--paper:#f7faff;--sub:#556c86}
+header{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(110deg,#fff8e8 30%,#f8dece);padding:40px 280px 43px 36px;min-height:300px}
+header img{position:absolute;z-index:-1;right:-20px;top:3px;width:332px}
+.sun{position:absolute;z-index:-2;top:26px;right:-33px;width:330px;height:330px;background:#c63937;border-radius:50%;outline:1px solid #be8c50;outline-offset:9px}
+.gate{position:absolute;z-index:-3;bottom:-20px;right:216px;width:210px;color:#dbad78;opacity:.38}
+.seal{display:inline-block;vertical-align:middle;transform:rotate(-7deg);border:2px solid;border-radius:5px;font: bold 16px/1.05 SimSun,serif;letter-spacing:1px;padding:3px;color:var(--accent);margin-left:10px}
+.cafe header{background:#faf5eb {% if chino_banner %}url('{{ chino_banner }}') center / cover{% endif %};padding:69px 198px 60px 212px;text-align:center;min-height:338px}
+.label,small,footer{font:bold 13px/1.5 Arial,"Microsoft YaHei",sans-serif;letter-spacing:2px;color:var(--accent)}
+h1,h2,h3,p{margin:0}
+h1{font:bold 46px/1.28 "STZhongsong","Noto Serif CJK SC",SimSun,serif;letter-spacing:1px;color:var(--accent);margin:15px 0 20px}
+.cafe .greet{font-size:16px;text-wrap:balance;text-shadow:0 0 5px #fff}
+.cafe h1{font: bold 36px/1.4 "Microsoft YaHei",sans-serif;margin:12px 0}
+.date{font-size:18px;font-weight:bold}
+.greet{font-size:17px;margin-top:12px;color:var(--sub)}
+.strip{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px 24px;background:var(--accent);color:#fff;padding:11px 24px;font-size:17px}
+.strip:not(:has(span)){display:none}
+.strip b{font: bold 21px Georgia;margin-right:6px}
+.content{padding:0 32px 26px}
+.almanac{margin-top:25px;display:flex;gap:20px;align-items:center;font-size:18px}
+.almanac>div{flex:1;min-width:0}
+.almanac h3{font-size:21px;color:var(--accent)}
+.day{display:flex;align-items:center;gap:16px}
+.day strong{font: bold 60px/1 Georgia;color:var(--accent)}
+.detail{color:var(--sub);font-size:16px}
+.fortune{padding-left:20px;border-left:1px solid var(--rule)}
+.fortune p+p{margin-top:7px}
+i{font-style:normal;border-radius:5px;display:inline-block;padding:0 7px;background:#e2efe6;color:#296447;margin-right:9px;font-size:16px}
+.bad{background:#fae3df;color:#a23535}
+.coffee{padding:18px 185px 18px 20px;border:1px solid var(--rule);border-radius:16px;margin-top:22px;font-size:17px;background:#fdfaf5 {% if chino_coffee %}url('{{ chino_coffee }}') right center / auto 100% no-repeat{% endif %}}
+.coffee b{color:#78452d;font-size:21px}
+.dot{display:inline-block;width:15px;height:15px;border-radius:50%;margin:0 5px;border:1px solid #0001}
+h2,.extra section h3{display:flex;gap:12px;align-items:center;color:var(--accent)!important;font-size:25px!important;margin:30px 0 5px!important;border-bottom:2px solid var(--accent);padding-bottom:9px}
+h2:before{content:"";width:13px;height:13px;background:var(--accent);transform:rotate(45deg);margin:0 4px}
+.cafe h2:before{border-radius:50%;box-shadow:0 0 0 3px var(--soft)}
+small,.extra h3 span{margin-left:auto;font-size:13px!important;letter-spacing:1.5px}
+.row{display:flex;align-items:baseline;gap:13px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.row b{font:bold 21px/1 Georgia;color:var(--accent);flex:0 0 31px;text-align:center}
+.row span{flex:1;min-width:0}
+.note{background:var(--soft);padding:13px 18px;margin-top:14px;border-left:4px solid var(--accent);font-size:18px}
+.anime{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:16px;font-size:17px;line-height:1.5;font-weight:bold}
+.anime img,.blank{display:block;width:100%;height:202px;object-fit:cover;border-radius:12px;margin-bottom:7px}
+.blank{background:repeating-linear-gradient(135deg,var(--soft) 0 10px,transparent 10px 20px);border:1px solid var(--rule);display:grid;place-content:center}
+.blank b{background:var(--paper);color:var(--accent);font:italic bold 36px Georgia;padding:8px 14px;border-radius:50%}
+.titles{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.titles span,.source{background:var(--soft);padding:5px 14px;border-radius:7px;font-size:18px}
+.source{margin:17px 0 1px;color:var(--accent);display:flex;align-items:center;justify-content:space-between}
+.top b{color:#fff;background:var(--accent);border-radius:7px;font-size:18px;line-height:30px}
+.extra section,.extra article{padding:0!important;margin:0!important;background:none!important;border:0!important;color:inherit!important}
+.extra article{padding:12px 0!important;border-bottom:1px solid var(--rule)!important}
+.extra section>p,.extra article>div{font-size:16px!important;color:var(--sub)!important;margin:5px 0!important}
+.extra article>div:first-child,.extra article>div:has(+div+div+div){font-size:20px!important;color:var(--ink)!important}
+.extra a{color:var(--accent)!important}
+.extra .event-line{display:flex;align-items:center;gap:20px}
+.event-art{flex:0 0 148px;display:block;width:148px;max-height:196px;object-fit:contain;border-radius:9px;background:var(--soft)}
+.event-copy{flex:1;min-width:0;font-size:17px;line-height:1.68}
+.event-copy strong{font-size:21px;line-height:1.45;display:block;margin-bottom:6px}
+.event-date{color:var(--accent);font-weight:bold}
+.event-date b{display:inline-block;background:var(--soft);padding:1px 9px;margin-right:8px;border-radius:6px}
+.event-link{font-size:15px;overflow-wrap:anywhere}
+.end{text-align:center;font-size:18px;padding:26px 30px 0;color:var(--accent)}
+footer{text-align:center;padding:15px;background:var(--soft)}
+.pose{position:absolute;bottom:0;right:-6px;width:320px;height:306px;z-index:-1;background-size:200% auto;background-repeat:no-repeat}
+.cafe .pose{width:303px;height:292px;left:-9px;right:auto}
+.cafe header.alternate{padding:71px 48px 55px 282px;background:#f9f5ed;isolation:isolate}
+.cafe header.alternate:before{content:"";position:absolute;inset:0;z-index:-2;background:linear-gradient(90deg,#e2edff 0%,#fffaf2 48%,#fffaf2bb),url('{{ chino_banner|default("") }}') right center/cover}
+.cafe header.alternate:after{content:"";position:absolute;inset:13px;border:1px solid #b8cbe2;z-index:-2;border-radius:14px}
+.ticket{display:flex;align-items:center;gap:18px;position:relative;padding:15px 20px;margin-top:22px;background:linear-gradient(95deg,var(--soft),transparent);border-block:1px solid var(--rule)}
+.grade{flex:none;padding:7px 10px;border:3px double currentColor;color:var(--accent);font:bold 30px/1.1 SimSun,serif;writing-mode:vertical-rl;letter-spacing:4px;border-radius:7px;transform:rotate(-4deg)}
+.ticket h3{color:var(--accent);font-size:20px;letter-spacing:1px}
+.ticket p{font-size:18px;margin:3px 0 7px}
+.ticket .detail{display:flex;flex-wrap:wrap;gap:5px 13px;align-items:center}
+.ticket .detail span{white-space:nowrap}
+.ticket small{font-size:13px;letter-spacing:0;font-weight:400;color:var(--sub)}
+.comment{margin:26px 0 4px;padding:19px 22px;background:var(--soft);border-radius:4px 18px 18px 18px;border-left:4px solid var(--accent)}
+.comment h3{color:var(--accent);display:flex;align-items:center;font-size:20px;margin-bottom:6px}
+.comment small{font-weight:400;letter-spacing:0;font-size:16px}
+.comment p{line-height:1.75}
+.holiday .pose{background-size:300% auto;width:302px;height:297px;right:0}
+.cafe .holiday .pose{width:303px;height:302px;left:-4px}
+.holiday .greet{font-size:16px;font-weight:600;color:var(--accent)}
+.holiday .greet b{font-size:14px;display:inline-block;background:var(--accent);color:white;padding:2px 9px;border-radius:6px;margin-right:8px}
+.holiday.center .sun{background:#226452}
+.holiday.right .sun{background:#dc778b}
+.cafe header.holiday{padding:69px 23px 52px 282px}
+.holiday.left .seal{color:#ae2b20;background:#ffe3aa}
+</style></head>
+<body><main class="{{ 'shrine' if shrine else 'cafe' }}">
+<header{% if pose or ai_art %} class="alternate{% if holiday %} holiday {{ holiday[0] }}{% endif %}"{% endif %}>
+{% if ai_art %}<div class="pose" style="background-image:url('{{ ai_art }}');background-position:center bottom;background-size:contain"></div>
+{% elif pose %}<div class="pose" style="background-image:url('{{ daily_art }}');{% if holiday %}background-position:{{ holiday.x }} {{ holiday.y }};{% if holiday.columns == 4 %}background-size:400% 400%;clip-path:inset(4px 4px 5px 4px);bottom:-5px;{% endif %}{% else %}background-position:{{ 'left' if pose == 1 else 'right' }} {{ 'top' if shrine else 'bottom' }}{% endif %}"></div>{% endif %}
+{% if shrine %}
+<div class="sun"></div>
+<svg class="gate" viewBox="0 0 160 130"><path d="M3 8Q80 27 157 8 M12 39H148 M40 16L33 130 M120 16L127 130 M80 20V38" stroke="currentColor" stroke-width="11" fill="none"/></svg>
+{% if reimu_art and not pose and not ai_art %}<img src="{{ reimu_art }}" alt="博丽灵梦">{% endif %}
+<div class="label">HAKUREI SHRINE <span class="seal">博丽<br>神社</span></div>
+{% else %}<div class="label">RABBIT HOUSE</div>{% endif %}
+<h1 style="{% if title|length > 9 %}font-size:31px{% endif %}">{{ title|e }}</h1>
+<div class="date">{{ date_main|e }} · {{ weekday|e }}</div>
+<div class="greet">{% if holiday %}<b>{{ holiday[1] }}</b>{{ holiday[2] }}{% else %}{{ (reimu_greet if shrine else greet|replace("。","。 "))|trim|e }}{% endif %}</div>
+</header>
+{% set total=namespace(hot=0) %}
+{% for h in hotlists if not h.error %}{% set total.hot=total.hot+h['items']|length %}{% endfor %}
+{% if news or anime or hotlists or touhou or touhou_events %}
+<div class="strip">
+{% if news and not news.error %}<span><b>{{ news['items']|length }}</b>新闻</span>{% endif %}
+{% if anime and not anime.error %}<span><b>{{ (anime.covers or anime['items'])|length }}</b>番剧</span>{% endif %}
+{% if touhou %}<span><b>{{ touhou['items']|length }}</b>东方资讯</span>{% endif %}
+{% if touhou_events %}<span><b>{{ touhou_events['items']|length }}</b>漫展</span>{% endif %}
+{% if hotlists %}<span><b>{{ total.hot }}</b>热议</span>{% endif %}
+</div>{% endif %}
+<div class="content">
+<!-- panel -->
+{% if calendar %}
+<div class="almanac">
+<div class="day"><strong>{{ date_main[-3:-1]|int }}</strong><div>
+<h3>{{ calendar.lunar|e or weekday|e }}</h3>
+<div class="detail">{{ calendar.ganzhi|e }} {{ calendar.term|e }}</div></div></div>
+{% if calendar.good or calendar.bad %}<div class="fortune">
+{% if calendar.good %}<p><i>宜</i>{{ calendar.good|e }}</p>{% endif %}
+{% if calendar.bad %}<p><i class="bad">忌</i>{{ calendar.bad|e }}</p>{% endif %}
+</div>{% endif %}</div>
+{% endif %}
+{% if slip %}
+<div class="ticket">
+  <div class="grade">{{ slip.grade }}</div>
+  <div><h3>御神签 · {{ slip.title }}　<small>仅供娱乐</small></h3>
+    <p>{{ slip.line }}</p>
+    <div class="detail"><span><i>宜</i>{{ slip.good }}</span><span><i class="bad">忌</i>{{ slip.bad }}</span>
+      <span>幸运色<span class="dot" style="background:{{ slip.ink }}"></span>{{ slip.color }}</span><span>幸运数字 {{ slip.number }}</span>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% if not shrine and coffee %}
+<div class="coffee"><b>今日咖啡 · {{ coffee.name_cn|e }}</b>　{{ coffee.name_en|e }}
+<p>{{ coffee.tagline|e }}　适合{{ coffee.suitable|e }}</p>
+{% if not slip %}<div class="detail">幸运色<span class="dot" style="background:{{ lucky_hex }}"></span>{{ lucky_color|e }}　幸运数字 {{ lucky_num }}</div>{% endif %}</div>
+{% endif %}
+<!-- panel -->
+{% if news %}
+<h2>{{ '幻想乡见闻录' if shrine else '咖啡馆早报' }}<small>DAILY NEWS</small></h2>
+{% if news.error %}<p class="note">{{ news.error|e }}</p>{% else %}
+{% for item in news['items'] %}<div class="row"><b>{{ '%02d' % loop.index }}</b><span>{{ item|e }}</span></div>
+{% else %}<p>今天暂无新闻。</p>{% endfor %}
+{% if news.tip %}<div class="note">{{ news.tip|e }}</div>{% endif %}{% endif %}
+{% endif %}
+<!-- panel -->
+{% if anime %}
+<h2>今日番剧<small>ON AIR</small></h2>
+{% if anime.error %}<p class="note">{{ anime.error|e }}</p>
+{% elif anime.covers and anime.covers|selectattr('img')|list %}
+<div class="anime">{% for c in anime.covers %}<div>
+{% if c.img %}<img src="{{ c.img|e }}">{% else %}<div class="blank"><b>{{ '%02d' % loop.index }}</b></div>{% endif %}
+{{ c.name|e }}</div>{% endfor %}</div>
+{% else %}<div class="titles">{% for c in anime.covers or anime['items'] %}<span>{{ c.name|default(c)|e }}</span>{% else %}今天暂无更新。{% endfor %}</div>
+{% endif %}{% endif %}
+<!-- panel -->
+<div class="extra"><!-- TOUHOU_SECTION --></div>
+<!-- panel -->
+<div class="extra">{% set compact_events = true %}<!-- EVENTS_SECTION --></div>
+<!-- panel -->
+{% if hotlists %}
+<h2>今日热议<small>TRENDING</small></h2>
+{% for h in hotlists %}
+<h3 class="source">{{ h.title|e }}{% if not h.error %}<small>{{ h['items']|length }} 条</small>{% endif %}</h3>
+{% if h.error %}<p>{{ h.error|e }}</p>{% else %}
+{% for item in h['items'] %}<div class="row{% if loop.index <= 3 %} top{% endif %}"><b>{{ loop.index }}</b><span>{{ item|e }}</span></div>
+{% else %}暂无热议。{% endfor %}{% endif %}{% endfor %}
+{% endif %}
+<!-- panel -->
+{% if comment %}
+<aside class="comment">
+  <h3>{{ comment.name|e }}的 AI 点评<small>新闻第 {{ comment.index }} 条</small></h3>
+  <p>{{ comment.text|e }}</p>
+</aside>
+{% else %}
+<div class="end">{{ (reimu_advice if shrine else advice)|e }}</div>
+{% endif %}
+</div>
+<footer>{{ '博丽神社' if shrine else 'Rabbit House · ' ~ quote|e }}　✦　{{ date_main|e }}</footer>
+</main></body></html>

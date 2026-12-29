@@ -72,10 +72,10 @@ class PosterTests(unittest.IsolatedAsyncioTestCase):
         class Session:
             async def __aenter__(self):return self
             async def __aexit__(self,*args):pass
-            def get(self,url,headers,proxy):captured.append(headers);return Response()
+            def get(self,url,headers,proxy,timeout):captured.append(headers);return Response()
         old=ns.get('aiohttp');ns['aiohttp']=SimpleNamespace(ClientTimeout=lambda **kwargs:None,ClientSession=lambda **kwargs:Session())
         try:
-            h=setup();get=ns['Harness']._fetch_event_cover
+            h=setup();h._http_session=lambda:Session();get=ns['Harness']._fetch_event_cover
             image,status=await get(h,'https://upload.thbwiki.cc/poster.webp',URL)
             self.assertTrue(image.startswith('data:image/webp;base64,'));self.assertEqual(captured[0]['Referer'],'https://thwiki.cc/Example')
             state['status']=403

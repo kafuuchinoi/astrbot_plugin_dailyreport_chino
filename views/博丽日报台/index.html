@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>博丽日报台</title>
+<link rel="stylesheet" href="./desk.css">
+<script src="./desk.js" defer></script>
+</head>
+<body>
+<header><div class="brand"><svg width="36" height="36" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#a33331"/><path d="M5 10Q20 15 35 10M8 18H32M13 12L11 31M27 12L29 31M20 12V18" stroke="#fff5df" stroke-width="3" fill="none"/></svg>博丽日报台</div>
+<nav id="nav"><button data-tab="home">总览</button><button data-tab="layout">日报编排</button><button data-tab="art">立绘管理</button><button data-tab="push">订阅推送</button><button data-tab="logs">运行记录</button></nav>
+<div class="tools"><span id="mode">连接中</span><button id="reload" title="重新读取" aria-label="重新读取">↻</button></div></header>
+<div id="notice" role="status"></div>
+<main hidden>
+<section id="home">
+<div class="banner"><div class="sun"></div><svg viewBox="0 0 160 120" class="gate"><path d="M2 8Q80 28 158 8 M10 34H150 M40 15L33 120 M120 15L127 120 M80 14V34" stroke="currentColor" fill="none" stroke-width="10"/></svg>
+<img class="hero" src="./reimu.webp" alt="灵梦">
+<div class="copy"><div id="date"></div><h1 id="title"></h1><p id="summary"></p>
+<div class="actions"><button class="primary" id="preview">预览今日日报</button><button data-tab="layout">编辑版面</button></div></div></div>
+<div class="metrics" id="stats"></div>
+<div class="pair">
+<article><h2>今日版面<button data-tab="layout">调整顺序 →</button></h2><div id="included"></div></article>
+<article><h2>绘图与推送<button data-tab="logs">运行记录 →</button></h2><div id="agenda"></div><button class="wide" data-tab="art">管理立绘</button></article>
+</div>
+</section>
+<section id="layout" hidden><h1>日报编排</h1><div class="pair">
+<article><h2>版面顺序</h2><p>拖动板块或使用箭头调整顺序。排序适用于灵梦和智乃日间主题，开关适用于全部主题。</p><div id="order"></div></article>
+<article><h2>主题与内容</h2><label>日报标题<input id="report_title" maxlength="40" placeholder="留空跟随主题"></label><label>显示主题<select id="report_theme"></select></label><div id="features"></div></article></div></section>
+<section id="art" hidden><h1>立绘管理</h1><div class="pair"><article><h2>每日立绘</h2><label>立绘来源<select id="portrait_mode"><option value="local">本地 ComfyUI</option><option value="cloud">云端绘图</option><option value="auto">自动 · 本地优先，失败转云端</option><option value="cloud_first">自动 · 云端优先，失败转本地</option><option value="gallery">仅本地图库</option></select></label>
+<div id="online" hidden><label>云端方案<select id="portrait_profile"></select></label>
+<label>模型覆盖（可选）<input type="text" id="portrait_model" maxlength="120" placeholder="留空沿用所选方案"></label>
+<p id="provider"></p><p>复用博丽绘图台的图片接口。云端会收到角色、节日及补充提示词，可能产生费用。请勿填写密钥或隐私信息。</p></div>
+<label id="extra">补充提示词<input type="text" id="portrait_prompt" maxlength="300" placeholder="例如 pastel colors, soft light"></label>
+<div id="artConfig"></div><p id="drawStatus"></p></article>
+<div><article id="planner" hidden><h2>立绘预览</h2><div id="dates"></div>
+<h3 id="planTitle"></h3><p id="planModel"></p><details><summary>查看已保存的生成提示词</summary><p id="words"></p></details>
+<h4 id="source">当前立绘</h4><div id="original"></div>
+<div id="compare" hidden><h4>候选 · 尚未采用</h4><div id="candidate"></div><button class="primary" id="adopt">采用立绘</button></div>
+<p>页眉按所选日期和当前主题预览，不抓取资讯。候选图需逐张采用，定时绘图仍按原设置执行。</p>
+<button id="draw" class="primary">生成候选图</button> <button id="week">提前生成未来 7 天</button>
+<p>从明天开始，跳过已有正式图或候选图的日期。✓ 表示已有正式图。</p></article>
+<article><h2>历史立绘</h2><p>最近 30 张已缓存的 AI 立绘，点击日期查看大图。</p><div id="history"></div></article></div></div></section>
+<section id="push" hidden><h1>订阅推送</h1><div class="pair"><article><h2>定时设置</h2><div id="schedule"></div><label>每日发送时间（服务器时间）<input type="time" id="push_time" required></label><label>群发间隔（秒）<input type="number" min="1" max="300" step="1" required id="push_interval"></label><p>启用 AI 立绘后，有有效订阅时会提前 10 分钟尝试绘图。保存只调整计划，不立即发送。</p></article>
+<article><h2>订阅群</h2><label>每行一个群号，或 平台ID|群号<textarea id="push_group_ids" rows="7" spellcheck="false"></textarea></label><p id="platforms"></p><p>仅管理配置中的 QQ 群号。已有完整会话地址仍由原插件配置管理，重复目标只发送一次。</p></article></div></section>
+<section id="logs" hidden><h1>运行记录</h1><div class="pair"><article><h2>最近抓取结果</h2><div id="sources"></div></article><article><h2>立绘任务</h2><div id="tasks"></div></article></div><p>显示本次插件加载后的记录，命中缓存也计为读取成功。刷新页面不会主动请求数据源。</p></section>
+<div id="savebar" hidden><span id="dirty"></span><button id="discard">放弃修改</button><button class="primary" id="save">保存设置</button></div>
+<footer>博丽神社　/　DAILY REPORT　·　v3.3.1</footer>
+</main>
+<dialog id="dialog"><div class="top"><b id="dialogTitle"></b><button id="close" aria-label="关闭">×</button></div><div id="body"></div></dialog>
+</body></html>

@@ -12,6 +12,7 @@ from urllib.parse import urlencode, urlsplit
 
 import aiohttp
 
+from . import omikuji, commentary, festival, portraits, dashboard
 from .touhou import DEFAULT_TOUHOU_SOURCES, MAX_FEED_BYTES, parse_feed, select_entries, parse_translations
 from .touhou_events import DEFAULT_EVENTS_API, SCHEDULE_URL, china_today, parse_schedule, filter_events, event_page_api, event_poster_urls
 from .subscriptions import config_entries, manual_targets, resolve_groups
@@ -58,10 +59,11 @@ BGM_UA = "kafuuchinoi/astrbot_plugin_dailyreport_chino (https://github.com/kafuu
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 # 显式版本号，便于用户在输出里确认当前加载的是哪一版
-VERSION = "v2.7.5"
+VERSION = "v3.1.0"
 
 PLUGIN_DIR = Path(__file__).resolve().parent
-REIMU_TMPL = (PLUGIN_DIR / "templates" / "reimu.html").read_text(encoding="utf-8")
+DAILY_LAYOUT = (PLUGIN_DIR / "templates" / "daily.html").read_text(encoding="utf-8")
+REIMU_TMPL = "{% set shrine = true %}" + DAILY_LAYOUT
 TOUHOU_SECTION_TMPL = (PLUGIN_DIR / "templates" / "touhou.html").read_text(encoding="utf-8")
 TOUHOU_EVENTS_SECTION_TMPL = (PLUGIN_DIR / "templates" / "touhou_events.html").read_text(encoding="utf-8")
 TOUHOU_EVENTS_CARD_TMPL = '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><style>
@@ -498,240 +500,7 @@ CHINO_MODERN_TMPL = """
 </html>
 """
 
-CHINO_TMPL = """
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8"/>
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body {
-    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-    background: #c9d6f5;
-  }
-  .page {
-    width: 900px;
-    zoom: {{ scale | default(2) }};
-    padding: 9px;
-    position: relative;
-    overflow: hidden;
-    color: #4f5e8d;
-    background: linear-gradient(145deg,#b9caf5,#d7e1fa 52%,#b7c8f4);
-  }
-  .page:before {
-    content: "";
-    position: absolute; inset: 4px;
-    border: 1px dashed rgba(255,255,255,.9);
-    border-radius: 5px;
-    pointer-events: none;
-  }
-  .sheet {
-    overflow: hidden;
-    position: relative;
-    border-radius: 7px;
-    background:
-      radial-gradient(circle at 12% 16%,rgba(163,186,241,.11),transparent 22%),
-      radial-gradient(circle at 88% 65%,rgba(187,171,229,.10),transparent 24%),
-      #f8fbff;
-    box-shadow: 0 5px 18px rgba(77,99,158,.18);
-  }
-  .cover {
-    height: 320px;
-    position: relative;
-    overflow: hidden;
-    background-color: #fffdf9;
-    {% if chino_banner %}background-image: url("{{ chino_banner }}");{% endif %}
-    background-size: cover;
-    background-position: center;
-    border-bottom: 4px solid #ccd8f8;
-  }
-  .cover:after {
-    content: ""; position: absolute; inset: 10px;
-    border: 1px dashed rgba(142,163,220,.48); border-radius: 7px;
-    pointer-events: none;
-  }
-  .cover-copy {
-    position: absolute; left: 220px; top: 45px; z-index: 2;
-    width: 470px; text-align: center;
-  }
-  .cover-kicker { color: #738bd5; font-size: 15px; font-weight: 800; letter-spacing: 1.8px; }
-  .cover-title {
-    margin-top: 8px; color: #506cbd;
-    font-family: Georgia,"Microsoft YaHei",serif;
-    font-size: 35px; line-height: 1.25; font-weight: 850; letter-spacing: .4px;
-    text-shadow: 0 2px 0 #fff, 0 0 14px rgba(255,255,255,.95);
-  }
-  .greet { margin-top: 10px; color: #7a84c0; font-size: 20px; font-weight: 600; text-shadow: 0 1px 0 white; }
-  .date-pill {
-    margin: 20px auto 0; width: 470px; padding: 12px 18px;
-    border-radius: 999px;
-    background: linear-gradient(90deg,#9caeee,#8398e1,#9ba8e9);
-    color: white; font-size: 15px; font-weight: 650;
-    box-shadow: 0 5px 14px rgba(91,112,184,.18);
-  }
-  .date-pill .sep { margin: 0 10px; opacity: .65; }
-  .body { padding: 14px 12px 8px; }
-  .top-grid { display: flex; gap: 16px; }
-  .top-grid > .panel { flex: 1; min-width: 0; }
-  .panel {
-    position: relative; overflow: hidden;
-    margin-bottom: 14px; padding: 15px 18px 17px;
-    border: 1.5px solid #bdcbf2; border-radius: 8px;
-    background: rgba(255,255,255,.93);
-    box-shadow: 0 3px 10px rgba(92,113,169,.10), inset 0 0 0 3px rgba(239,244,255,.8);
-  }
-  .panel:after {
-    content: "✿"; position: absolute; right: 14px; bottom: 8px;
-    color: #dbe4fa; font-size: 22px; pointer-events: none;
-  }
-  .panel-head { display: flex; align-items: center; min-height: 31px; padding-bottom: 9px; border-bottom: 1px solid #d8e1f8; }
-  .head-icon { margin-right: 8px; font-size: 18px; }
-  .panel-title { color: #5873c4; font-size: 20px; font-weight: 850; letter-spacing: .5px; }
-  .panel-en { margin-left: auto; color: #aab8df; font-size: 9px; font-weight: 800; letter-spacing: 1.2px; }
-  .top-grid .panel { min-height: 300px; }
-  .fortune-body { padding: 18px 5px 0; }
-  .yj { margin-bottom: 8px; color: #46536f; font-size: 13.5px; line-height: 1.75; }
-  .pill { display: inline-block; margin-right: 9px; min-width: 29px; padding: 2px 7px; border-radius: 9px; text-align: center; font-size: 11px; font-weight: 800; }
-  .good { background: #dcf2e9; color: #4b987d; }
-  .bad { background: #fde8eb; color: #cf7180; }
-  .luck-row { display: flex; gap: 35px; margin: 18px 0 14px; color: #535d80; font-size: 13px; }
-  .luck-row b { color: #5b75ca; font-size: 15px; }
-  .swatch { display: inline-block; width: 13px; height: 13px; margin: 0 5px; border-radius: 50%; vertical-align: -2px; border: 2px solid white; box-shadow: 0 0 0 1px #bac8e4; }
-  .note {
-    position: relative; padding: 11px 14px 11px 45px;
-    border: 1px solid #d6e0f8; border-radius: 8px;
-    background: linear-gradient(100deg,#f3f7ff,#fafcff);
-    color: #52618c; font-size: 12.5px; line-height: 1.65;
-  }
-  .note:before { content: "✦"; position: absolute; left: 15px; top: 12px; color: #8fa5df; font-size: 18px; opacity: .65; }
-  .note b { color: #6780c9; }
-  .coffee-panel {
-    border-color: #dfcab5;
-    {% if chino_coffee %}background-image: linear-gradient(90deg,rgba(255,255,255,.98) 0%,rgba(255,255,255,.94) 38%,rgba(255,255,255,.12) 68%),url("{{ chino_coffee }}");{% endif %}
-    background-size: cover;
-    background-position: center;
-  }
-  .coffee-panel .panel-title { color: #9b765e; }
-  .coffee-info { width: 48%; padding: 22px 0 0 3px; }
-  .coffee-cn { color: #9d745f; font: 800 24px Georgia,"Microsoft YaHei",serif; }
-  .coffee-en { margin-top: 3px; color: #ad826b; font-size: 15px; }
-  .rating { display: inline-block; margin-top: 15px; padding: 5px 10px; border-radius: 8px; background: #91a5eb; color: white; font-size: 12px; font-weight: 700; }
-  .suitable { margin-top: 19px; padding-top: 11px; border-top: 1px dashed #dfcdbf; color: #7c665c; font-size: 12px; line-height: 1.75; }
-  .tagline { margin-top: 8px; color: #b47d64; font-size: 11.5px; }
-  .news-grid { display: flex; gap: 30px; padding: 15px 8px 5px; }
-  .news-col { flex: 1; min-width: 0; }
-  .news-col + .news-col { border-left: 1px dashed #d9e2f5; padding-left: 26px; }
-  .news-item { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
-  .rank { flex: 0 0 21px; height: 21px; border-radius: 50%; background: #94a9ea; color: white; text-align: center; line-height: 21px; font-size: 10px; font-weight: 800; }
-  .news-text { color: #3f485e; font-size: 12.3px; line-height: 1.55; }
-  .news-note { margin: 6px 8px 0; }
-  .anime-wrap { padding: 15px 6px 1px; }
-  .anime-list { display: flex; flex-wrap: wrap; gap: 10px; }
-  .anime-item { width: 86px; }
-  .anime-cover { width: 86px; height: 121px; display: block; object-fit: cover; border-radius: 8px; background: #eef3ff; box-shadow: 0 3px 8px rgba(65,81,125,.18); }
-  .anime-none { display: flex; align-items: center; justify-content: center; color: #91a5df; font-size: 26px; }
-  .anime-name { margin-top: 6px; color: #4f5d8e; font-size: 10.5px; line-height: 1.35; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .anime-tags { padding-top: 14px; }
-  .anime-tag { display: inline-block; margin: 0 7px 7px 0; padding: 6px 11px; border: 1px solid #ccd8f5; border-radius: 999px; background: #f4f7ff; color: #5f72b4; font-size: 12px; }
-  .anime-note { margin-top: 13px; }
-  .hot-grid { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 9px; padding-top: 14px; }
-  .hot-card { min-width: 0; padding: 10px 9px 9px; border-radius: 8px; background: linear-gradient(145deg,#f7f9ff,#fff); box-shadow: 0 2px 8px rgba(82,100,150,.09); }
-  .hot-top { display: flex; align-items: center; gap: 6px; }
-  .hot-num { flex: 0 0 19px; height: 19px; border-radius: 5px; background: #9eafea; color: white; text-align: center; line-height: 19px; font-size: 10px; font-weight: 800; }
-  .hot-card:nth-child(1) .hot-num { background: #f08c3f; }
-  .hot-card:nth-child(2) .hot-num { background: #ef789a; }
-  .hot-title { min-width: 0; height: 32px; overflow: hidden; color: #3f4966; font-size: 10.5px; line-height: 1.45; font-weight: 700; }
-  .hot-foot { margin-top: 8px; color: #8e99bc; font-size: 9.5px; }
-  .hot-badge { float: right; padding: 1px 5px; border-radius: 6px; background: #fde5ed; color: #cc6987; font-weight: 800; }
-  .error { padding: 16px 6px; color: #b47a85; font-size: 12px; }
-  .quote {
-    height: 240px; position: relative; margin-top: 2px;
-    {% if chino_banner %}background-image: linear-gradient(rgba(255,255,255,.13),rgba(255,255,255,.13)),url("{{ chino_banner }}");{% endif %}
-    background-size: cover; background-position: center;
-    border-top: 1px solid #cbd7f4;
-  }
-  .quote-copy { position: absolute; left: 250px; top: 52px; width: 405px; text-align: center; }
-  .quote-label { color: #7690d8; font-size: 16px; font-weight: 800; letter-spacing: 1.5px; }
-  .quote-text { margin-top: 19px; color: #4e6abd; font: 850 29px Georgia,"Microsoft YaHei",serif; letter-spacing: 3px; }
-  .quote-by { margin-top: 14px; color: #6980ca; font-size: 15px; font-weight: 700; }
-  .footer { height: 49px; padding-top: 14px; text-align: center; color: white; font-size: 13px; font-weight: 650; letter-spacing: .5px; background: linear-gradient(90deg,#9caeee,#8398e1,#a2b0eb); }
-</style>
-</head>
-<body>
-<div class="page"><div class="sheet">
-  <header class="cover">
-    <div class="cover-copy">
-      <div class="cover-kicker">☕ CHINO'S DAILY LETTER</div>
-      <div class="cover-title">{{ title }}</div>
-      <div class="greet">{{ greet }}</div>
-      <div class="date-pill">▣&nbsp; {{ date_main }} · {{ weekday }}{% if calendar and calendar.lunar %}<span class="sep">|</span>{{ calendar.lunar }}{% endif %}</div>
-    </div>
-  </header>
-
-  <main class="body">
-    <div class="top-grid">
-      <section class="panel fortune-panel">
-        <div class="panel-head"><span class="head-icon">☕</span><span class="panel-title">Rabbit House 今日运势</span><span class="panel-en">LUCKY</span></div>
-        <div class="fortune-body">
-          {% if calendar %}
-          {% if calendar.good %}<div class="yj"><span class="pill good">宜</span>{{ calendar.good }}</div>{% endif %}
-          {% if calendar.bad %}<div class="yj"><span class="pill bad">忌</span>{{ calendar.bad }}</div>{% endif %}
-          <div class="luck-row"><span>幸运色 <i class="swatch" style="background:{{ lucky_hex }}"></i>{{ lucky_color }}</span><span>幸运数字：<b>{{ lucky_num }}</b></span></div>
-          {% endif %}
-          <div class="note"><b>智乃的建议：</b><br/>{{ advice }}</div>
-        </div>
-      </section>
-
-      <section class="panel coffee-panel">
-        <div class="panel-head"><span class="head-icon">☕</span><span class="panel-title">今日咖啡推荐</span><span class="panel-en">COFFEE</span></div>
-        <div class="coffee-info">
-          <div class="coffee-cn">{{ coffee.name_cn }}</div><div class="coffee-en">{{ coffee.name_en }}</div>
-          <div class="rating">推荐指数：{% for _ in range(coffee.stars) %}★{% endfor %}{% for _ in range(5 - coffee.stars) %}☆{% endfor %}</div>
-          <div class="suitable">适合：<br/>{{ coffee.suitable }}</div>
-          <div class="tagline">{{ coffee.tagline }}</div>
-        </div>
-      </section>
-    </div>
-
-    {% if news %}
-    <section class="panel news-panel">
-      <div class="panel-head"><span class="head-icon">▣</span><span class="panel-title">今日新闻</span><span class="panel-en">DAILY NEWS</span></div>
-      {% if news.error %}<div class="error">获取失败：{{ news.error }}</div>
-      {% elif news['items'] %}
-      {% set half = (news['items']|length + 1)//2 %}
-      <div class="news-grid">
-        <div class="news-col">{% for t in news['items'][:half] %}<div class="news-item"><span class="rank">{{ loop.index }}</span><span class="news-text">{{ t }}</span></div>{% endfor %}</div>
-        <div class="news-col">{% for t in news['items'][half:] %}<div class="news-item"><span class="rank">{{ loop.index + half }}</span><span class="news-text">{{ t }}</span></div>{% endfor %}</div>
-      </div>
-      {% if news.tip %}<div class="note news-note"><b>智乃点评：</b>{{ news.tip }}</div>{% endif %}
-      {% else %}<div class="error">今天还没有新的内容。</div>{% endif %}
-    </section>
-    {% endif %}
-
-    {% if anime %}
-    <section class="panel anime-panel">
-      <div class="panel-head"><span class="head-icon">▶</span><span class="panel-title">智乃推荐动画</span><span class="panel-en">{{ anime.weekday }} · ON AIR</span></div>
-      {% if anime.error %}<div class="error">获取失败：{{ anime.error }}</div>
-      {% elif anime.covers %}<div class="anime-wrap"><div class="anime-list">{% for c in anime.covers %}<div class="anime-item">{% if c.img %}<img class="anime-cover" src="{{ c.img }}"/>{% else %}<div class="anime-cover anime-none">🐰</div>{% endif %}<div class="anime-name">{{ c.name }}</div></div>{% endfor %}</div><div class="note anime-note"><b>智乃的话：</b>今天适合安静地看动画，享受悠闲的时光。</div></div>
-      {% elif anime['items'] %}<div class="anime-tags">{% for i in anime['items'] %}<span class="anime-tag">{{ i.name }}</span>{% endfor %}</div>
-      {% else %}<div class="error">今天没有查询到更新的番剧。</div>{% endif %}
-    </section>
-    {% endif %}
-
-    {% if hot_cards %}
-    <section class="panel hot-panel">
-      <div class="panel-head"><span class="head-icon">◆</span><span class="panel-title">今日热议</span><span class="panel-en">TRENDING NOW</span></div>
-      <div class="hot-grid">{% for t in hot_cards %}<div class="hot-card"><div class="hot-top"><span class="hot-num">{{ loop.index }}</span><span class="hot-title">{{ t }}</span></div><div class="hot-foot">热度上升中 <span class="hot-badge">热</span></div></div>{% endfor %}</div>
-    </section>
-    {% endif %}
-  </main>
-
-  <section class="quote"><div class="quote-copy"><div class="quote-label">☕ 今日一句</div><div class="quote-text">「{{ quote }}」</div><div class="quote-by">—— 智乃</div></div></section>
-  <footer class="footer">♧ Rabbit House　|　今天也谢谢你的到来。请多关照哦。 ✿</footer>
-</div></div>
-</body>
-</html>
-"""
+CHINO_TMPL = "{% set shrine = false %}" + DAILY_LAYOUT
 
 NIGHT_TMPL = """
 <!DOCTYPE html>
@@ -907,9 +676,14 @@ NIGHT_TMPL = """
   </div>
 
   <div class="quote-sec">
+    {% if comment %}
+    <div class="quote-h">{{ comment.name|e }}的 AI 点评 · 新闻第 {{ comment.index }} 条</div>
+    <div class="quote-big" style="font-size:19px;line-height:1.75;letter-spacing:0;overflow-wrap:anywhere">{{ comment.text|e }}</div>
+    {% else %}
     <div class="quote-h">&#127769; 今日一句</div>
     <div class="quote-big">「{{ quote }}」</div>
     <div class="quote-by">—— 智乃</div>
+    {% endif %}
   </div>
   <div class="footer">&#128048; Rabbit House ｜ 夜色温柔，晚安，明天见。</div>
 </div>
@@ -1242,9 +1016,14 @@ MURASAME_TMPL = """
   </div>
 
   <div class="quote-sec">
+    {% if comment %}
+    <div class="quote-h">{{ comment.name|e }}的 AI 点评 · 新闻第 {{ comment.index }} 条</div>
+    <div class="quote-big" style="font-size:19px;line-height:1.75;letter-spacing:0;overflow-wrap:anywhere">{{ comment.text|e }}</div>
+    {% else %}
     <div class="quote-h">&#127982; 今日一句</div>
     <div class="quote-big">「{{ quote }}」</div>
     <div class="quote-by">—— 丛雨</div>
+    {% endif %}
   </div>
   <div class="footer">&#9961;&#65039; 神刀丛雨 ｜ 吾辈会一直守护着汝的，コン。</div>
 </div>
@@ -1261,9 +1040,16 @@ class DailyReportPlugin(Star):
         self.config = config
         self._chino_banner = _asset_data_uri("chino_stationery_banner.webp")
         self._chino_coffee = _asset_data_uri("chino_coffee.webp")
+        self._portraits = portraits.Portraits(
+            context, config, PLUGIN_DIR.parent.parent / "plugin_data" / PLUGIN_DIR.name / "portraits", logger)
+        self._holiday_art = ("", "")
+        self._daily_art = _asset_data_uri("daily-art.png")
         self._reimu_art = _asset_data_uri("reimu.webp")
         self._scheduler = None
         self._cache = {}  # key -> (timestamp, value)
+        self._session = None
+        self._report_task = None
+        self._desk = dashboard.Dashboard(self)
         self._setup_scheduler()
 
     # ------------------------------------------------------------------ #
@@ -1281,10 +1067,13 @@ class DailyReportPlugin(Star):
         return None
 
     def _cache_set(self, key, val):
+        self._cache.pop(key, None)
         self._cache[key] = (time.time(), val)
         if len(self._cache) > 200:  # 轻量清理：丢弃 24h 前的旧条目
             cutoff = time.time() - 86400
             self._cache = {k: v for k, v in self._cache.items() if v[0] >= cutoff}
+            while len(self._cache) > 200:
+                del self._cache[next(iter(self._cache))]
 
     def _cache_clear(self):
         n = len(self._cache)
@@ -1308,11 +1097,21 @@ class DailyReportPlugin(Star):
             hh, mm = 8, 0
         try:
             self._scheduler = AsyncIOScheduler()
-            self._scheduler.add_job(self._push_job, CronTrigger(hour=hh, minute=mm), misfire_grace_time=300)
+            self._scheduler.add_job(self._push_job, CronTrigger(hour=hh, minute=mm), id="report", misfire_grace_time=300)
+            if self.config.get("ai_portrait_enabled", True) and self.config.get("portrait_mode") != "gallery":
+                before = (hh * 60 + mm - 10) % 1440
+                self._scheduler.add_job(self._prepare_portrait, CronTrigger(hour=before // 60, minute=before % 60),
+                                        args=[hh, mm], id="portrait", misfire_grace_time=120)
             self._scheduler.start()
             logger.info(f"[dailyreport] 定时推送已启用：每天 {hh:02d}:{mm:02d}")
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[dailyreport] 启动定时任务失败：{e}")
+
+    async def _prepare_portrait(self, hh, mm):
+        if not self.config.get("report_as_image", True) or not self._target_list():
+            return
+        target = datetime.datetime.now() + datetime.timedelta(minutes=10)
+        await self._portraits.get(target.date(), self._resolve_theme(hh))
 
     def _img_chain(self, src):
         """按图片来源构建消息链：http(s) URL 用 fromURL，本地路径用 file_image。
@@ -1341,7 +1140,7 @@ class DailyReportPlugin(Star):
         images = self._news_images(data)
         for index, umo in enumerate(targets):
             if index:
-                await asyncio.sleep(10)
+                await asyncio.sleep(max(1, min(300, self._to_int(self.config.get("push_interval", 10), 10))))
             try:
                 if img:
                     await self.context.send_message(umo, self._img_chain(img))
@@ -1383,6 +1182,40 @@ class DailyReportPlugin(Star):
     # ------------------------------------------------------------------ #
     # 指令
     # ------------------------------------------------------------------ #
+    @filter.command("刷新立绘")
+    async def refresh_portrait(self, event: AstrMessageEvent):
+        """管理员可手动重新生成，当日已有可用图在成功前仍保留。"""
+        if not self._is_admin(event):
+            yield event.plain_result("仅管理员可刷新立绘。")
+            return
+        theme = self._resolve_theme()
+        if not self.config.get("ai_portrait_enabled", True) or not portraits.role(theme):
+            yield event.plain_result("请先开启 AI 立绘并切换到灵梦或智乃日间主题。")
+            return
+        await self._portraits.get(datetime.date.today(), theme, refresh=True)
+        yield event.plain_result("已请求后台刷新。生成未完成或失败时继续使用已有立绘。")
+
+    @filter.command("今日立绘")
+    async def portrait_status(self, event: AstrMessageEvent):
+        """查看今日立绘的来源。"""
+        theme = self._resolve_theme()
+        if not portraits.role(theme):
+            yield event.plain_result("当前主题未使用每日立绘。")
+            return
+        day = datetime.date.today()
+        src = await self._portraits.get(day, theme)
+        if src:
+            yield event.image_result(str(self._portraits.folder / f"{portraits.role(theme)}-{day.isoformat()}.png"))
+        else:
+            h = festival.select(day, portraits.role(theme) == "reimu", self.config)
+            label = h.label if h else "日常"
+            yield event.plain_result(f"当前使用内置{label}立绘，AI 图片尚未就绪或已关闭。")
+
+    @filter.command("御神签", alias={"每日御神签"})
+    async def daily_omikuji(self, event: AstrMessageEvent):
+        """查看当天全群共用的趣味签。"""
+        yield event.plain_result(omikuji.as_text(omikuji.draw(datetime.date.today())))
+
     @filter.command("日报", alias={"dailyreport", "今日日报", "每日日报"})
     async def daily_report(self, event: AstrMessageEvent):
         """发送今日日报（日历 / 新闻 / 番剧 / 热榜），渲染为香风智乃主题图片。"""
@@ -1545,7 +1378,7 @@ class DailyReportPlugin(Star):
         elif self._scheduler is not None and getattr(self._scheduler, "running", False):
             lines.append("调度器：✅ 运行中")
             try:
-                jobs = self._scheduler.get_jobs()
+                jobs = [job for job in self._scheduler.get_jobs() if job.id == "report"]
                 if jobs and jobs[0].next_run_time:
                     lines.append(f"下次触发：{jobs[0].next_run_time.strftime('%Y-%m-%d %H:%M:%S')}")
             except Exception:  # noqa: BLE001
@@ -1630,6 +1463,19 @@ class DailyReportPlugin(Star):
     # 汇总 + 渲染
     # ------------------------------------------------------------------ #
     async def _gather(self):
+        # 同一插件实例的完整日报共用抓取任务，单个会话取消不影响其他会话。
+        if self._report_task is None or self._report_task.done():
+            self._report_task = asyncio.create_task(self._collect_report())
+            self._report_task.add_done_callback(self._finish_report)
+        return await asyncio.shield(self._report_task)
+
+    def _finish_report(self, task):
+        if self._report_task is task:
+            self._report_task = None
+        if not task.cancelled():
+            task.exception()  # 所有等待者都取消时也回收异常
+
+    async def _collect_report(self):
         """抓取所有板块，返回结构化数据（文字版与主题图片共用，避免重复请求）。"""
         now = datetime.datetime.now()
         d = now.date()
@@ -1641,17 +1487,38 @@ class DailyReportPlugin(Star):
         }
         if self.config.get("show_calendar", True):
             data["calendar"] = self._calendar_data()
-        if self.config.get("show_news", True):
-            data["news"] = await self._news_data()
-        if self.config.get("show_anime", True):
-            data["anime"] = await self._anime_data()
-        if self.config.get("show_touhou_events", True):
-            data["touhou_events"] = await self._touhou_events_data()
-        if self.config.get("show_touhou", True):
-            data["touhou"] = await self._touhou_data()
+        slots = asyncio.Semaphore(4)
+
+        async def fetch(key, loader, *args, source=None):
+            async with slots:
+                try:
+                    value = await loader(*args)
+                    if hasattr(self, "_desk"):
+                        status = "失败" if isinstance(value, dict) and value.get("error") else "正常"
+                        self._desk.last[source or key] = (
+                            status, datetime.datetime.now().strftime("%H:%M:%S"))
+                    return key, value
+                except Exception as exc:
+                    if hasattr(self, "_desk"):
+                        self._desk.last[source or key] = ("失败", datetime.datetime.now().strftime("%H:%M:%S"))
+                    logger.warning(f"[dailyreport] {key} 抓取失败：{type(exc).__name__}")
+                    return key, None
+
+        jobs = [fetch(key, loader) for key, loader in (
+            ("news", self._news_data), ("anime", self._anime_data),
+            ("touhou_events", self._touhou_events_data), ("touhou", self._touhou_data),
+        ) if self.config.get("show_" + key, True)]
         if self.config.get("show_hotlists", True):
-            for n in self._hotlist_sources():
-                data["hotlists"].append(await self._hotlist_data(n))
+            jobs.extend(fetch("hotlists", self._hotlist_data, entry, source=f"hotlists_{i}")
+                        for i, entry in enumerate(self._hotlist_sources(), 1))
+        for key, value in await asyncio.gather(*jobs):
+            if key == "hotlists":
+                if value is not None:
+                    data[key].append(value)
+            else:
+                data[key] = value
+        if self.config.get("ai_comment_enabled", True) and isinstance(data["news"], dict):
+            data["comment"] = await commentary.generate(self, data, self._resolve_theme(), logger)
         return data
 
     async def _send_report(self, event: AstrMessageEvent):
@@ -1671,11 +1538,11 @@ class DailyReportPlugin(Star):
             scale = 2.0
         return min(4.0, max(1.0, scale))
 
-    def _resolve_theme(self):
+    def _resolve_theme(self, hour=None):
         """把 report_theme 解析为实际主题；auto = 白天 chino / 夜间 night。"""
         theme = str(self.config.get("report_theme", "chino") or "chino").strip().lower()
         if theme in ("auto", "自动", "自动切换", "time", "按时间", "daynight"):
-            h = datetime.datetime.now().hour
+            h = datetime.datetime.now().hour if hour is None else hour
             ns = self._to_int(self.config.get("night_start_hour", 18), 18)
             ne = self._to_int(self.config.get("night_end_hour", 6), 6)
             if ns <= ne:
@@ -1689,9 +1556,9 @@ class DailyReportPlugin(Star):
     def _is_night(theme):
         return theme in ("night", "dark", "星夜", "深夜", "midnight", "黑夜", "夜间")
 
-    async def _render_themed(self, data):
+    async def _render_themed(self, data, preview=False, header_only=False):
         """优先渲染主题图片；失败时退回文字转图；再失败返回 None（由调用方发文本）。"""
-        if not self.config.get("report_as_image", True):
+        if not header_only and not self.config.get("report_as_image", True):
             return None
         theme = self._resolve_theme()
         if theme not in ("plain", "markdown", "none"):
@@ -1700,6 +1567,11 @@ class DailyReportPlugin(Star):
                 scale = self._render_scale()
                 rdata = dict(data)
                 rdata["scale"] = scale
+                day = datetime.datetime.strptime(data["date_main"], "%Y年%m月%d日").date()
+                rdata["pose"] = omikuji.portrait(day) if self._daily_art and self.config.get("rotate_portrait", True) else 0
+                rdata["daily_art"] = self._daily_art
+                if self.config.get("show_omikuji", True):
+                    rdata["slip"] = omikuji.draw(day)
                 if theme in ("reimu", "灵梦", "博丽灵梦"):
                     tmpl = REIMU_TMPL
                     rdata["reimu_art"] = self._reimu_art
@@ -1717,17 +1589,47 @@ class DailyReportPlugin(Star):
                     rdata.update(self._rabbit_extras(data))
                     rdata["chino_banner"] = self._chino_banner
                     rdata["chino_coffee"] = self._chino_coffee
-                if "<!-- TOUHOU_SECTION -->" in tmpl:
+                if tmpl in (REIMU_TMPL, CHINO_TMPL):
+                    holiday = festival.select(day, tmpl == REIMU_TMPL, self.config)
+                    if holiday:
+                        if self._holiday_art[0] != holiday.asset:
+                            self._holiday_art = (holiday.asset, _asset_data_uri(holiday.asset))
+                        if self._holiday_art[1]:
+                            rdata.update(holiday=holiday, pose=1, daily_art=self._holiday_art[1])
+                    if self.config.get("section_order"):
+                        tmpl = dashboard.ordered(tmpl, self.config["section_order"])
+                    ai_art = await self._portraits.get(day, theme, cached_only=True) if preview else await self._portraits.get(day, theme)
+                    if ai_art:
+                        rdata["ai_art"] = ai_art
+                if header_only:
+                    return tmpl, rdata
+                if "<!-- EVENTS_SECTION -->" in tmpl:
+                    tmpl = tmpl.replace("<!-- TOUHOU_SECTION -->", TOUHOU_SECTION_TMPL)
+                    tmpl = tmpl.replace("<!-- EVENTS_SECTION -->", TOUHOU_EVENTS_SECTION_TMPL)
+                elif "<!-- TOUHOU_SECTION -->" in tmpl:
                     tmpl = tmpl.replace("<!-- TOUHOU_SECTION -->", TOUHOU_SECTION_TMPL + "\n" + TOUHOU_EVENTS_SECTION_TMPL)
                 else:
                     tmpl = tmpl.replace("{% if hot_cards %}", TOUHOU_SECTION_TMPL + "\n" + TOUHOU_EVENTS_SECTION_TMPL + "\n{% if hot_cards %}", 1)
                 rdata = await self._embed_anime_covers(rdata)
                 rdata = await self._embed_touhou_event_covers(rdata)
-                url = await self.html_render(tmpl, rdata)
+                if preview:
+                    return tmpl, rdata
+                url = None
+                if rdata.get("ai_art"):
+                    try:
+                        url = await self.html_render(tmpl, rdata)
+                    except Exception as exc:
+                        logger.warning(f"[dailyreport] AI 立绘渲染失败，改用内置立绘：{type(exc).__name__}")
+                    if not url:
+                        rdata.pop("ai_art")
+                if not url:
+                    url = await self.html_render(tmpl, rdata)
                 if url:
                     return url
             except Exception as e:  # noqa: BLE001
                 logger.warning(f"[dailyreport] 主题渲染失败，改用文字转图：{e}")
+        if preview:
+            return None
         try:
             return await self.text_to_image(self._md_headers(self._report_text(data)))
         except Exception as e:  # noqa: BLE001
@@ -1760,6 +1662,9 @@ class DailyReportPlugin(Star):
                 {"cmd": "/东方漫展 [地区]", "desc": "近期东方 Only／展会，支持地区筛选", "admin": False},
                 {"cmd": "/东方资讯", "desc": "最近的东方 Project 资讯与原文链接", "admin": False},
                 {"cmd": "/热榜", "desc": "微博/知乎等各站热榜聚合", "admin": False},
+                {"cmd": "/今日立绘", "desc": "查看今日 AI 立绘或本地状态", "admin": False},
+                {"cmd": "/刷新立绘", "desc": "后台重绘当日立绘", "admin": True},
+                {"cmd": "/御神签", "desc": "今日签文、宜忌、幸运色与数字", "admin": False},
                 {"cmd": "/日历", "desc": "今日黄历 · 宜忌 · 运势", "admin": False},
             ]},
             {"title": "🔔 订阅与定时推送", "items": [
@@ -1919,12 +1824,16 @@ class DailyReportPlugin(Star):
             return data
         n = self._to_int(self.config.get("anime_cover_max", 8), 8)
         sub = items[:n] if n > 0 else items
-        covers = []
-        for it in sub:
+        slots = asyncio.Semaphore(4)
+
+        async def cover(it):
             name = it.get("name", "") if isinstance(it, dict) else str(it)
             url = it.get("cover", "") if isinstance(it, dict) else ""
-            img = await self._fetch_image_b64(url) if url else ""
-            covers.append({"name": name, "img": img})
+            async with slots:
+                img = await self._fetch_image_b64(url) if url else ""
+            return {"name": name, "img": img}
+
+        covers = await asyncio.gather(*(cover(it) for it in sub))
         ok = sum(1 for c in covers if c["img"])
         logger.info(f"[dailyreport][anime] 封面内嵌 {ok}/{len(covers)} 成功")
         na = dict(anime)
@@ -2011,26 +1920,26 @@ class DailyReportPlugin(Star):
         proxy = str(self.config.get("proxy", "") or "").strip() or None
         timeout = aiohttp.ClientTimeout(total=max(1, self._to_int(self.config.get("timeout", 20), 20)))
         try:
-            async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-                async with session.get(url, headers=headers, proxy=proxy) as response:
-                    if response.status != 200:
-                        return "", f"图片下载失败（HTTP {response.status}）"
-                    raw = bytearray()
-                    async for chunk in response.content.iter_chunked(65536):
-                        raw.extend(chunk)
-                        if len(raw) > 4_000_000:
-                            return "", "海报文件超过 4 MB"
-                    raw = bytes(raw)
-                    mime = ("image/webp" if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP" else
-                            "image/png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else
-                            "image/jpeg" if raw.startswith(b"\xff\xd8") else
-                            "image/gif" if raw.startswith((b"GIF87a", b"GIF89a")) else "")
-                    if not mime:
-                        return "", "图片地址没有返回有效海报"
-                    image = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
-                    if ttl > 0:
-                        self._cache_set(key, image)
-                    return image, "已加载"
+            session = self._http_session()
+            async with session.get(url, headers=headers, proxy=proxy, timeout=timeout) as response:
+                if response.status != 200:
+                    return "", f"图片下载失败（HTTP {response.status}）"
+                raw = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    raw.extend(chunk)
+                    if len(raw) > 4_000_000:
+                        return "", "海报文件超过 4 MB"
+                raw = bytes(raw)
+                mime = ("image/webp" if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP" else
+                        "image/png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else
+                        "image/jpeg" if raw.startswith(b"\xff\xd8") else
+                        "image/gif" if raw.startswith((b"GIF87a", b"GIF89a")) else "")
+                if not mime:
+                    return "", "图片地址没有返回有效海报"
+                image = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
+                if ttl > 0:
+                    self._cache_set(key, image)
+                return image, "已加载"
         except asyncio.TimeoutError:
             return "", "海报图片下载超时"
         except Exception as exc:  # noqa: BLE001
@@ -2046,23 +1955,27 @@ class DailyReportPlugin(Star):
             cached = self._cache_get(ckey, max(ttl, 21600))  # 封面内容不变，至少缓存 6h
             if cached is not None:
                 return cached
-        timeout = aiohttp.ClientTimeout(total=self._to_int(self.config.get("timeout", 20), 20))
+        timeout = aiohttp.ClientTimeout(total=max(1, self._to_int(self.config.get("timeout", 20), 20)))
         proxy = str(self.config.get("proxy", "") or "").strip() or None
         try:
-            async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as s:
-                async with s.get(url, headers={"User-Agent": BROWSER_UA}, proxy=proxy) as r:
-                    if r.status != 200:
+            s = self._http_session()
+            async with s.get(url, headers={"User-Agent": BROWSER_UA}, proxy=proxy, timeout=timeout) as r:
+                if r.status != 200:
+                    return ""
+                raw = bytearray()
+                async for chunk in r.content.iter_chunked(65536):
+                    raw.extend(chunk)
+                    if len(raw) > 4_000_000:
                         return ""
-                    raw = await r.read()
-                    if not raw or len(raw) > 4_000_000:
-                        return ""
-                    ct = r.headers.get("Content-Type", "") or "image/jpeg"
-                    if "image" not in ct:
-                        ct = "image/jpeg"
-                    out = f"data:{ct};base64," + base64.b64encode(raw).decode("ascii")
-                    if ttl > 0:
-                        self._cache_set(ckey, out)
-                    return out
+                if not raw:
+                    return ""
+                ct = r.headers.get("Content-Type", "") or "image/jpeg"
+                if "image" not in ct:
+                    ct = "image/jpeg"
+                out = f"data:{ct};base64," + base64.b64encode(raw).decode("ascii")
+                if ttl > 0:
+                    self._cache_set(ckey, out)
+                return out
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[dailyreport][anime] 封面下载失败 {url}: {e!r}")
             return ""
@@ -2080,6 +1993,9 @@ class DailyReportPlugin(Star):
             parts[0] = parts[0] + "\n" + sub
         if data.get("calendar"):
             parts.append(self._calendar_text(data["calendar"]))
+        if self.config.get("show_omikuji", True) and data.get("date_main"):
+            day = datetime.datetime.strptime(data["date_main"], "%Y年%m月%d日").date()
+            parts.append(omikuji.as_text(omikuji.draw(day)))
         if data.get("news"):
             parts.append(self._news_text(data["news"]))
         if data.get("anime"):
@@ -2090,6 +2006,9 @@ class DailyReportPlugin(Star):
             parts.append(self._touhou_text(data["touhou"]))
         for hl in data.get("hotlists", []):
             parts.append(self._hotlist_text(hl))
+        if data.get("comment"):
+            c = data["comment"]
+            parts.append(f"【{c['name']}的 AI 点评 · 新闻第 {c['index']} 条】\n{c['text']}")
         return "\n\n".join(p for p in parts if p)
 
     @staticmethod
@@ -2588,15 +2507,15 @@ class DailyReportPlugin(Star):
             raise ValueError("订阅地址必须是 HTTP(S) URL")
         timeout = aiohttp.ClientTimeout(total=max(1, min(60, self._to_int(self.config.get("timeout", 20), 20))))
         proxy = str(self.config.get("proxy", "") or "").strip() or None
-        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-            async with session.get(url, headers={"User-Agent": _UA, "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"}, proxy=proxy) as response:
-                response.raise_for_status()
-                raw = bytearray()
-                async for chunk in response.content.iter_chunked(65536):
-                    raw.extend(chunk)
-                    if len(raw) > MAX_FEED_BYTES:
-                        raise ValueError("订阅内容超过 2 MB")
-                return bytes(raw)
+        session = self._http_session()
+        async with session.get(url, headers={"User-Agent": _UA, "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"}, proxy=proxy, timeout=timeout) as response:
+            response.raise_for_status()
+            raw = bytearray()
+            async for chunk in response.content.iter_chunked(65536):
+                raw.extend(chunk)
+                if len(raw) > MAX_FEED_BYTES:
+                    raise ValueError("订阅内容超过 2 MB")
+            return bytes(raw)
 
     async def _touhou_data(self):
         sources = self.config.get("touhou_sources", DEFAULT_TOUHOU_SOURCES)
@@ -2612,16 +2531,22 @@ class DailyReportPlugin(Star):
         if cached is not None:
             return await self._translate_touhou_data(cached)
         entries, warnings = [], []
-        for source in sources:
+
+        async def read_source(source):
             name, sep, url = str(source).partition("|")
             if not sep:
                 url, name = name, "东方 Project 订阅"
             name, url = name.strip() or "东方 Project 订阅", url.strip()
             try:
-                entries.extend(parse_feed(await self._touhou_feed(url), name, url))
+                return parse_feed(await self._touhou_feed(url), name, url), None
             except Exception as exc:  # noqa: BLE001 - isolate each source
-                warnings.append(f"{name}（{type(exc).__name__}）")
                 logger.warning(f"[dailyreport][touhou] {name} 读取失败：{type(exc).__name__}")
+                return [], f"{name}（{type(exc).__name__}）"
+
+        for batch, warning in await asyncio.gather(*(read_source(src) for src in sources)):
+            entries.extend(batch)
+            if warning:
+                warnings.append(warning)
         items = select_entries(entries, limit)
         result = {"items": items, "warnings": warnings,
                   "error": "；".join(warnings) if warnings and not items else None}
@@ -2712,8 +2637,16 @@ class DailyReportPlugin(Star):
             lines.append("部分订阅源暂不可用，以上为成功读取的内容。")
         return "\n".join(lines)
 
+    def _http_session(self):
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(limit=12, limit_per_host=4),
+                cookie_jar=aiohttp.DummyCookieJar(), trust_env=True,
+            )
+        return self._session
+
     async def _get_json(self, url, ua=None, retries=1, extra_headers=None, proxy=None):
-        timeout = aiohttp.ClientTimeout(total=self._to_int(self.config.get("timeout", 20), 20))
+        timeout = aiohttp.ClientTimeout(total=max(1, self._to_int(self.config.get("timeout", 20), 20)))
         headers = {"User-Agent": ua or _UA, "Accept": "application/json, text/plain, */*"}
         if extra_headers:
             headers.update({k: v for k, v in extra_headers.items() if v})
@@ -2722,9 +2655,9 @@ class DailyReportPlugin(Star):
         for attempt in range(max(1, retries + 1)):
             try:
                 # trust_env=True 让 aiohttp 读取 HTTP(S)_PROXY 环境变量；proxy 为显式代理（优先）
-                async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as s:
-                    async with s.get(url, headers=headers, proxy=proxy) as r:
-                        return await r.json(content_type=None)
+                s = self._http_session()
+                async with s.get(url, headers=headers, proxy=proxy, timeout=timeout) as r:
+                    return await r.json(content_type=None)
             except Exception as e:  # noqa: BLE001  # 偶发 5xx/超时，重试一次
                 last = e
                 if attempt < retries:
@@ -2790,9 +2723,18 @@ class DailyReportPlugin(Star):
     async def terminate(self):
         """插件卸载/停用时停掉定时任务。"""
         try:
+            if hasattr(self, "_desk"):
+                self._desk.close()
             if self._scheduler:
                 self._scheduler.shutdown(wait=False)
                 self._scheduler = None
         except Exception:  # noqa: BLE001
             pass
-
+        if hasattr(self, "_portraits"):
+            await self._portraits.close()
+        if self._report_task is not None:
+            task = self._report_task
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if self._session is not None:
+            await self._session.close()

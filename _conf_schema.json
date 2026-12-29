@@ -1,4 +1,66 @@
 {
+  "section_order": {
+    "type": "list",
+    "description": "灵梦与智乃日间主题板块顺序（建议在博丽日报台调整）",
+    "default": ["calendar", "news", "anime", "touhou", "touhou_events", "hotlists"]
+  },
+  "portrait_mode": {"type":"string","description":"立绘来源，cloud、auto 和 cloud_first 可能产生费用","options":["local","cloud","auto","cloud_first","gallery"],"default":"local"},
+  "portrait_profile": {"type":"string","description":"云端绘图方案（在日报台选择）","default":"@default"},
+  "portrait_model": {"type":"string","description":"立绘模型，留空沿用方案","default":""},
+  "portrait_prompt": {"type":"string","description":"立绘补充提示词","default":""},
+  "ai_portrait_enabled": {
+    "type": "bool",
+    "description": "后台生成每日立绘",
+    "hint": "只用于灵梦和智乃日间主题。使用绘图插件的鬼针草-极速工作流和 RMBG-2.0。未就绪或失败时沿用内置立绘，默认本地生成。云端和自动模式会发送立绘提示词并可能计费。",
+    "default": true
+  },
+  "ai_comment_enabled": {
+    "type": "bool",
+    "description": "完整日报附上 AI 角色点评",
+    "hint": "启用后将前 15 条新闻（每条最多 180 字）发给聊天模型，可能产生模型费用。没有新闻或生成失败时跳过。",
+    "default": true
+  },
+  "ai_comment_provider_id": {
+    "type": "string",
+    "description": "AI 点评模型 Provider ID",
+    "hint": "留空使用 AstrBot 默认聊天模型，也可指定已配置的 Provider ID。",
+    "default": ""
+  },
+  "ai_comment_timeout": {
+    "type": "int",
+    "description": "AI 点评最长等待秒数（3–90）",
+    "default": 15
+  },
+  "holiday_art_enabled": {
+    "type": "bool",
+    "description": "节日限定立绘与问候",
+    "hint": "仅灵梦和智乃日间主题。27 组限定，生日优先，其次为传统节日、母亲节与父亲节、公历节日。独立于日常立绘轮换。",
+    "default": true
+  },
+  "reimu_birthday": {
+    "type": "string",
+    "description": "灵梦生日限定日期（自定义）",
+    "hint": "公历 MM-DD，留空不触发。",
+    "default": ""
+  },
+  "chino_birthday": {
+    "type": "string",
+    "description": "智乃生日限定日期",
+    "hint": "公历 MM-DD，留空不触发。",
+    "default": "12-04"
+  },
+  "rotate_portrait": {
+    "type": "bool",
+    "description": "灵梦与智乃日间主题每日更换立绘",
+    "hint": "每三天轮换原图与两幅新立绘，同日固定。关闭后恢复原图，修改后重载插件。",
+    "default": true
+  },
+  "show_omikuji": {
+    "type": "bool",
+    "description": "在灵梦、智乃日间日报与文字日报中显示御神签",
+    "hint": "按服务器日期每日一签，全群共用，仅供娱乐。关闭不影响 /御神签 指令。",
+    "default": true
+  },
   "report_title": {
     "type": "string",
     "description": "日报标题",
@@ -154,6 +216,11 @@
     "description": "每个热榜显示条数",
     "default": 5
   },
+  "push_interval": {
+    "type": "int",
+    "description": "群发间隔（秒，1 到 300）",
+    "default": 10
+  },
   "timeout": {
     "type": "int",
     "description": "单个数据源请求超时（秒）",
@@ -283,7 +350,7 @@
   "touhou_event_covers": {
     "type": "bool",
     "description": "东方漫展活动卡片显示海报头图",
-    "hint": "整份日报和单独 /东方漫展 图片卡片均显示海报；加载失败会显示具体状态，可发送 /漫展海报诊断 排查。",
+    "hint": "灵梦和智乃日间日报显示每场活动的小主图，无图时只显示活动信息。单独 /东方漫展 显示大图和加载状态，可发送 /漫展海报诊断 排查。",
     "default": true
   },
   "touhou_event_cover_max": {
@@ -293,8 +360,8 @@
   },
   "touhou_event_cover_height": {
     "type": "int",
-    "description": "活动海报头图高度（CSS 像素，120–800）",
-    "hint": "默认 300，完整显示海报，不裁切宣传文字。最终像素尺寸随 render_scale 放大。",
+    "description": "活动大图高度（CSS 像素，120–800）",
+    "hint": "不影响日报小主图。默认 300，完整显示海报，不裁切宣传文字。最终像素尺寸随 render_scale 放大。",
     "default": 300
   },
   "touhou_events_image": {
