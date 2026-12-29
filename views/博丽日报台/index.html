@@ -25,7 +25,7 @@
 </section>
 <section id="layout" hidden><h1>日报编排</h1><div class="pair">
 <article><h2>版面顺序</h2><p>拖动板块或使用箭头调整顺序。排序适用于灵梦和智乃日间主题，开关适用于全部主题。</p><div id="order"></div></article>
-<article><h2>主题与内容</h2><label>日报标题<input id="report_title" maxlength="40" placeholder="留空跟随主题"></label><label>显示主题<select id="report_theme"></select></label><div id="features"></div></article></div></section>
+<article><h2>主题与内容</h2><label>日报标题<input id="report_title" maxlength="40" placeholder="留空跟随主题"></label><label>显示主题<select id="report_theme"></select></label><label>东方漫展来源<select id="touhou_events_source"><option value="auto">优先东方市场，失败时用 THBWiki</option><option value="market">仅东方市场</option><option value="thbwiki">仅 THBWiki</option></select></label><div id="features"></div></article></div></section>
 <section id="art" hidden><h1>立绘管理</h1><div class="pair"><article><h2>每日立绘</h2><label>立绘来源<select id="portrait_mode"><option value="local">本地 ComfyUI</option><option value="cloud">云端绘图</option><option value="auto">自动 · 本地优先，失败转云端</option><option value="cloud_first">自动 · 云端优先，失败转本地</option><option value="gallery">仅本地图库</option></select></label>
 <div id="online" hidden><label>云端方案<select id="portrait_profile"></select></label>
 <label>模型覆盖（可选）<input type="text" id="portrait_model" maxlength="120" placeholder="留空沿用所选方案"></label>
@@ -44,7 +44,7 @@
 <article><h2>订阅群</h2><label>每行一个群号，或 平台ID|群号<textarea id="push_group_ids" rows="7" spellcheck="false"></textarea></label><p id="platforms"></p><p>仅管理配置中的 QQ 群号。已有完整会话地址仍由原插件配置管理，重复目标只发送一次。</p></article></div></section>
 <section id="logs" hidden><h1>运行记录</h1><div class="pair"><article><h2>最近抓取结果</h2><div id="sources"></div></article><article><h2>立绘任务</h2><div id="tasks"></div></article></div><p>显示本次插件加载后的记录，命中缓存也计为读取成功。刷新页面不会主动请求数据源。</p></section>
 <div id="savebar" hidden><span id="dirty"></span><button id="discard">放弃修改</button><button class="primary" id="save">保存设置</button></div>
-<footer>博丽神社　/　DAILY REPORT　·　v3.3.1</footer>
+<footer>博丽神社　/　DAILY REPORT　·　v3.4.0</footer>
 </main>
 <dialog id="dialog"><div class="top"><b id="dialogTitle"></b><button id="close" aria-label="关闭">×</button></div><div id="body"></div></dialog>
 </body></html>

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('poster_events',ROOT/'touhou_events.py')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-ns=dict(module.__dict__,asyncio=asyncio,base64=base64,logger=logging.getLogger('poster-test'),VERSION='v2.7.2',BROWSER_UA='test-browser',AstrMessageEvent=object)
+ns=dict(module.__dict__,asyncio=asyncio,base64=base64,logger=logging.getLogger('poster-test'),VERSION='test',BROWSER_UA='test-browser',AstrMessageEvent=object)
 tree=ast.parse((ROOT/'main.py').read_text(encoding='utf-8'))
 plugin=next(node for node in tree.body if isinstance(node,ast.ClassDef))
 methods=[node for node in plugin.body if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and node.name in {'_embed_touhou_event_covers','_fetch_event_cover','_render_touhou_events_card','cmd_touhou_events','_touhou_events_text','_to_int'}]
@@ -58,6 +58,29 @@ class PosterTests(unittest.IsolatedAsyncioTestCase):
         responses=[r async for r in h.cmd_touhou_events(event)]
         self.assertEqual(len(responses),1);self.assertEqual(responses[0][0],'text')
 
+    def test_source_in_compact_and_standalone_cards(self):
+        from jinja2 import Environment
+        tmpl=Environment(autoescape=True).from_string(ns["TOUHOU_EVENTS_SECTION_TMPL"])
+        data={"source_name":"东方市场","items":[dict(url="https://touhou.market/main/events",
+              title="冬日茶会", list_only=True, cover_img="data:image/webp;base64,ZmFrZQ==")]}
+        for compact in (True, False):
+            card=tmpl.render(touhou_events=data, compact_events=compact)
+            for text in ("来源：东方市场", "活动列表", "冬日茶会", "data:image/webp"):
+                self.assertIn(text,card)
+            self.assertNotIn("THBWiki",card)
+            fallback=tmpl.render(touhou_events=dict(source_name="THBWiki 日程表",source_note="567",items=[]),
+                                 compact_events=compact)
+            self.assertIn("THBWiki 日程表（备用）",fallback)
+
+    async def test_market_posters_use_the_list_without_wiki_requests(self):
+        h=setup()
+        items=[{"url":"https://touhou.market/main/events","title":"茶会","market_poster":"https://touhou.market/p.webp"},
+               {"url":"https://touhou.market/main/events","title":"展会","market_poster":""}]
+        result=await h._embed_touhou_event_covers({"touhou_events":{"items":items}})
+        self.assertEqual(h.calls,[("image","https://touhou.market/p.webp")])
+        self.assertIn("1/2",result["touhou_events"]["cover_summary"])
+        self.assertIn("未提供",result["touhou_events"]["items"][1]["cover_status"])
+
     async def test_downloader_headers_image_validation_and_http_diagnostic(self):
         captured=[]
         state={'status':200,'raw':b'RIFF1234WEBPfake'}
@@ -72,7 +95,7 @@ class PosterTests(unittest.IsolatedAsyncioTestCase):
         class Session:
             async def __aenter__(self):return self
             async def __aexit__(self,*args):pass
-            def get(self,url,headers,proxy,timeout):captured.append(headers);return Response()
+            def get(self,url,headers,proxy,timeout,allow_redirects):captured.append(headers);return Response()
         old=ns.get('aiohttp');ns['aiohttp']=SimpleNamespace(ClientTimeout=lambda **kwargs:None,ClientSession=lambda **kwargs:Session())
         try:
             h=setup();h._http_session=lambda:Session();get=ns['Harness']._fetch_event_cover

@@ -3,3 +3,4 @@ apscheduler
 cnlunar
 Pillow
 Jinja2
+beautifulsoup4>=4.12,<5

@@ -47,7 +47,7 @@ function accept(s){
  const profiles=s.profiles||[],select=$("portrait_profile");select.replaceChildren();
  for(const [id,title,kind,model] of profiles)select.add(new Option(title+" · "+model,id));
  if(!profiles.some(p=>p[0]===draft.portrait_profile))select.add(new Option("未配置或不可用",draft.portrait_profile));
- for(const k of ["portrait_mode","portrait_profile","portrait_prompt","portrait_model","report_title","report_theme","push_interval","push_time","push_group_ids"]){
+ for(const k of ["touhou_events_source","portrait_mode","portrait_profile","portrait_prompt","portrait_model","report_title","report_theme","push_interval","push_time","push_group_ids"]){
   $(k).value=k==="push_group_ids"?draft[k].join("\n"):draft[k]
  }
  for(const [id,items] of Object.entries(switches)){
@@ -131,7 +131,7 @@ function section(id){
 }
 for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>section(b.dataset.tab);
 for(const [k,title] of Object.entries(themes))$("report_theme").add(new Option(title,k));
-for(const key of ["portrait_mode","portrait_profile","portrait_prompt","portrait_model","report_theme","report_title","push_time","push_interval","push_group_ids"]){
+for(const key of ["touhou_events_source","portrait_mode","portrait_profile","portrait_prompt","portrait_model","report_theme","report_title","push_time","push_interval","push_group_ids"]){
  $(key).oninput=()=>{draft[key]=key==="push_interval"?Number($(key).value):key==="push_group_ids"?$(key).value.split(/[,，\s]+/).filter(Boolean):$(key).value;updated()}
 }
 $("save").onclick=()=>run(async()=>{

@@ -317,6 +317,13 @@
     "description": "日报包含东方 Only／主题漫展",
     "default": true
   },
+  "touhou_events_source": {
+    "type": "string",
+    "description": "东方漫展来源",
+    "hint": "auto：优先叮铃铃·东方市场，访问受限、超时或无法解析时才改用 THBWiki；market：仅东方市场；thbwiki：仅 THBWiki。发送 /漫展海报诊断 查看本次来源。",
+    "default": "auto",
+    "options": ["auto", "market", "thbwiki"]
+  },
   "touhou_event_days": {
     "type": "int",
     "description": "东方漫展向后查询多少天（1–365）",
@@ -343,7 +350,7 @@
   },
   "touhou_events_api": {
     "type": "string",
-    "description": "东方漫展日程接口（THBWiki MediaWiki Parse JSON）",
+    "description": "THBWiki 漫展接口（仅使用该来源或回退时生效）",
     "hint": "使用 THBWiki 日程表 API；沿用 proxy、timeout、cache_ttl，自动过滤已过期与非中国地区活动。",
     "default": "https://thwiki.cc/api.php?action=parse&page=%E6%97%A5%E7%A8%8B%E8%A1%A8&prop=text&format=json&formatversion=2"
   },

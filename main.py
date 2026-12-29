@@ -15,6 +15,7 @@ import aiohttp
 from . import omikuji, commentary, festival, portraits, dashboard
 from .touhou import DEFAULT_TOUHOU_SOURCES, MAX_FEED_BYTES, parse_feed, select_entries, parse_translations
 from .touhou_events import DEFAULT_EVENTS_API, SCHEDULE_URL, china_today, parse_schedule, filter_events, event_page_api, event_poster_urls
+from .touhou_market import MARKET_NAME, MARKET_URL, MarketError, fetch_market_events
 from .subscriptions import config_entries, manual_targets, resolve_groups
 
 from astrbot.api import logger, AstrBotConfig
@@ -59,7 +60,7 @@ BGM_UA = "kafuuchinoi/astrbot_plugin_dailyreport_chino (https://github.com/kafuu
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 # 显式版本号，便于用户在输出里确认当前加载的是哪一版
-VERSION = "v3.1.0"
+VERSION = "v3.4.0"
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 DAILY_LAYOUT = (PLUGIN_DIR / "templates" / "daily.html").read_text(encoding="utf-8")
@@ -1268,9 +1269,12 @@ class DailyReportPlugin(Star):
         enriched = await self._embed_touhou_event_covers({"touhou_events": data})
         section = enriched["touhou_events"]
         lines = [f"漫展海报诊断 · 插件 {VERSION}",
+                 f"活动来源：{data['source_name']}",
                  f"海报开关：{'开启' if self.config.get('touhou_event_covers', True) else '关闭'}",
                  f"海报数量上限：{self.config.get('touhou_event_cover_max', 5)}",
                  section.get("cover_summary", "没有可加载的活动")]
+        if data.get("source_note"):
+            lines.append(data["source_note"])
         if data.get("error"):
             lines.append(data["error"])
         for index, item in enumerate(section.get("items", []), 1):
@@ -1863,25 +1867,31 @@ class DailyReportPlugin(Star):
                 async with semaphore:
                     item["cover_status"] = "海报加载超时"
                     try:
-                        api = event_page_api(item.get("url", ""))
-                        if not api:
-                            item["cover_status"] = "活动链接缺少可识别的届次"
-                            return
-                        key = "touhou-event-posters:" + api
-                        content = self._cache_get(key, self._cache_ttl())
-                        if content is None:
-                            payload = await self._get_json(api, retries=1)
-                            content = payload.get("parse", {}).get("text")
-                            if isinstance(content, dict):
-                                content = content.get("*")
-                            if not isinstance(content, str) or len(content) > 2_000_000:
-                                item["cover_status"] = "活动详情页没有返回有效内容"
+                        if "market_poster" in item:
+                            if not item["market_poster"]:
+                                item["cover_status"] = "东方市场列表未提供可用海报"
                                 return
-                            self._cache_set(key, content)
-                        urls = event_poster_urls(content, item["url"])
-                        if not urls:
-                            item["cover_status"] = "该届次暂未收录可识别的海报"
-                            return
+                            urls = [item["market_poster"]]
+                        else:
+                            api = event_page_api(item.get("url", ""))
+                            if not api:
+                                item["cover_status"] = "活动链接缺少可识别的届次"
+                                return
+                            key = "touhou-event-posters:" + api
+                            content = self._cache_get(key, self._cache_ttl())
+                            if content is None:
+                                payload = await self._get_json(api, retries=1)
+                                content = payload.get("parse", {}).get("text")
+                                if isinstance(content, dict):
+                                    content = content.get("*")
+                                if not isinstance(content, str) or len(content) > 2_000_000:
+                                    item["cover_status"] = "活动详情页没有返回有效内容"
+                                    return
+                                self._cache_set(key, content)
+                            urls = event_poster_urls(content, item["url"])
+                            if not urls:
+                                item["cover_status"] = "该届次暂未收录可识别的海报"
+                                return
                         for url in urls:
                             image, status = await self._fetch_event_cover(url, item["url"])
                             item["cover_status"] = status
@@ -1921,7 +1931,9 @@ class DailyReportPlugin(Star):
         timeout = aiohttp.ClientTimeout(total=max(1, self._to_int(self.config.get("timeout", 20), 20)))
         try:
             session = self._http_session()
-            async with session.get(url, headers=headers, proxy=proxy, timeout=timeout) as response:
+            wiki_image = urlsplit(url).hostname in ("upload.thwiki.cc", "upload.thbwiki.cc")
+            async with session.get(url, headers=headers, proxy=proxy, timeout=timeout,
+                                   allow_redirects=wiki_image) as response:
                 if response.status != 200:
                     return "", f"图片下载失败（HTTP {response.status}）"
                 raw = bytearray()
@@ -2469,6 +2481,23 @@ class DailyReportPlugin(Star):
                   "region_label": "、".join(regions) or "全国",
                   "type_label": "、".join(types) or "全部类型",
                   "checked_date": today.isoformat()}
+        source = self.config.get("touhou_events_source", "auto")
+        result.update(source_name=MARKET_NAME, source_url=MARKET_URL, source_note="")
+        if source != "thbwiki":
+            try:
+                events = await self._market_schedule(today)
+            except MarketError as exc:
+                reason = str(exc)
+                logger.warning(f"[dailyreport][touhou-events] 东方市场：{reason}")
+                if source == "market":
+                    result["error"] = f"东方市场读取失败：{reason}"
+                    return result
+                result["source_note"] = f"东方市场：{reason}，已尝试备用源。"
+            else:
+                result["items"] = filter_events(events, today=today, days=days, limit=limit, regions=regions, types=types)
+                return result
+
+        result.update(source_name="THBWiki 日程表", source_url=SCHEDULE_URL)
         url = str(self.config.get("touhou_events_api", "") or DEFAULT_EVENTS_API).strip()
         try:
             if urlsplit(url).scheme.lower() not in ("http", "https") or not urlsplit(url).netloc:
@@ -2482,12 +2511,41 @@ class DailyReportPlugin(Star):
                     content = content.get("*")
                 events = parse_schedule(content)
                 self._cache_set(key, events)
-            # Refilter against the current China date, even when raw data was cached yesterday.
             result["items"] = filter_events(events, today=today, days=days, limit=limit, regions=regions, types=types)
         except Exception as exc:  # noqa: BLE001 - keep other report sections available
             logger.warning(f"[dailyreport][touhou-events] 日程读取失败：{type(exc).__name__}")
-            result["error"] = f"活动日程读取失败（{type(exc).__name__}）"
+            result["error"] = f"THBWiki 日程读取失败（{type(exc).__name__}）"
         return result
+
+    async def _market_schedule(self, today):
+        # Coalesce simultaneous commands; never cache an error as an empty schedule.
+        if not hasattr(self, "_market_lock"):
+            self._market_lock = asyncio.Lock()
+        async with self._market_lock:
+            key = f"touhou-market:{today.year}"
+            ttl = self._cache_ttl()
+            events = self._cache_get(key, ttl)
+            if events is not None:
+                return events
+            failure = self._cache_get(key + ":error", min(300, ttl))
+            if failure:
+                raise MarketError(failure)
+            timeout = max(1, min(30, self._to_int(self.config.get("timeout", 20), 20)))
+            proxy = str(self.config.get("proxy", "") or "").strip() or None
+            try:
+                request = fetch_market_events(self._http_session(), today, timeout, proxy)
+                events = await asyncio.wait_for(request, timeout=timeout)
+            except Exception as exc:
+                if isinstance(exc, MarketError):
+                    reason = str(exc)
+                elif isinstance(exc, asyncio.TimeoutError):
+                    reason = "活动页请求超时"
+                else:
+                    reason = f"活动页读取失败（{type(exc).__name__}）"
+                self._cache_set(key + ":error", reason)
+                raise MarketError(reason) from exc
+            self._cache_set(key, events)
+            return events
 
     @staticmethod
     def _touhou_events_text(data):
@@ -2498,8 +2556,13 @@ class DailyReportPlugin(Star):
             lines.append("当前来源在此日期和地区范围内暂无已收录的展会。")
         for index, item in enumerate(data["items"], 1):
             countdown = "今天" if item["days_left"] == 0 else f"还有 {item['days_left']} 天"
-            lines.append(f"{index}. {item['title']}\n{item['date']} · {countdown} · {item['kind']}\n地点：{item['location']}\n详情：{item.get('display_url', item['url'])}")
-        lines.append(f"来源：THBWiki 日程表 · {data['checked_date']} 查询\n{SCHEDULE_URL}\n出发前请查看详情确认安排。")
+            link_label = "活动列表" if item.get("list_only") else "详情"
+            lines.append(f"{index}. {item['title']}\n{item['date']} · {countdown} · {item['kind']}\n地点：{item['location']}\n{link_label}：{item.get('display_url', item['url'])}")
+        source_name = data.get("source_name", "THBWiki 日程表")
+        source_url = data.get("source_url", SCHEDULE_URL)
+        lines.append(f"来源：{source_name} · {data['checked_date']} 查询\n{source_url}\n出发前请查看详情确认安排。")
+        if data.get("source_note"):
+            lines.append(data["source_note"])
         return "\n".join(lines)
 
     async def _touhou_feed(self, url):

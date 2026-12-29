@@ -9,14 +9,19 @@ import re
 import time
 import unittest
 from urllib.parse import urlsplit
+from unittest.mock import AsyncMock, patch, MagicMock
 
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("events_under_test",ROOT/"touhou_events.py")
 events=importlib.util.module_from_spec(spec);spec.loader.exec_module(events)
+market_spec=importlib.util.spec_from_file_location("market_under_test",ROOT/"touhou_market.py")
+market=importlib.util.module_from_spec(market_spec);market_spec.loader.exec_module(market)
 namespace=dict(events.__dict__,asyncio=asyncio,datetime=datetime,re=re,time=time,urlsplit=urlsplit,logger=logging.getLogger("event-test"))
+namespace.update(MARKET_NAME=market.MARKET_NAME, MARKET_URL=market.MARKET_URL,
+                 MarketError=market.MarketError, fetch_market_events=market.fetch_market_events)
 tree=ast.parse((ROOT/"main.py").read_text(encoding="utf-8"))
 plugin=next(node for node in tree.body if isinstance(node,ast.ClassDef))
-names={"_touhou_events_data","_touhou_events_text","_cache_get","_cache_set","_cache_ttl","_to_int"}
+names={"_market_schedule","_touhou_events_data","_touhou_events_text","_cache_get","_cache_set","_cache_ttl","_to_int"}
 methods=[node for node in plugin.body if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and node.name in names]
 cls=ast.ClassDef(name="Harness",bases=[],keywords=[],body=methods,decorator_list=[])
 exec(compile(ast.fix_missing_locations(ast.Module(body=[cls],type_ignores=[])),"actual_event_methods","exec"),namespace)
@@ -44,7 +49,7 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):events.parse_schedule(bad)
 
     async def test_cache_region_override_and_cross_day(self):
-        h=namespace['Harness']();h.config={'touhou_event_regions':['台州']};h._cache={};calls=[]
+        h=namespace['Harness']();h.config={'touhou_event_regions':['台州'],'touhou_events_source':'thbwiki'};h._cache={};calls=[]
         clock={'today':datetime.date(2026,11,6)};old=namespace['china_today'];namespace['china_today']=lambda:clock['today']
         async def get_json(url):calls.append(url);return {'parse':{'text':FIXTURE}}
         h._get_json=get_json
@@ -59,10 +64,98 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
         finally:namespace['china_today']=old
 
     async def test_failure_is_distinct_from_empty_results(self):
-        h=namespace['Harness']();h.config={};h._cache={}
+        h=namespace['Harness']();h.config={'touhou_events_source':'thbwiki'};h._cache={}
         async def bad(url):raise TimeoutError()
         h._get_json=bad
         result=await h._touhou_events_data();self.assertTrue(result['error']);self.assertEqual(result['items'],[])
         self.assertIn('读取失败',h._touhou_events_text(result))
+
+
+    def test_market_fandom_types_dates_and_details(self):
+        html = """
+        <main><article><a href="/example/%E8%8C%B6%E4%BC%9A"><img data-src="/posters/a.webp">
+        <div><b>湖畔冬日茶会</b><p>中国-浙江省-台州市</p><time>2027年1月2日 - 1月3日 UTC+0800</time>
+        <small>东方・即卖会・80 人</small></div></a></article>
+        <div>另一场例会中国-上海市12月30日 UTC+0800东方・聚会・45 人</div>
+        <div>迎新演出中国-上海市12月30日 UTC+0800东方・Live・40 人</div>
+        <div>东方街区嘉年华中国-上海市12月31日 UTC+0800综合・即卖会・50 人</div>
+        <div>已取消<div>取消的活动中国-浙江省-宁波市2027年1月2日 UTC+0800东方・即卖会・50 人</div></div>
+        <div>冬日即卖会中国-浙江省-台州市2027年1月3日 UTC+0800蔚蓝档案・即卖会・50 人</div>
+        </main>"""
+        today=datetime.date(2026,12,29)
+        rows=market.parse_market(html,today)
+        self.assertEqual(len(rows),3)
+        selected=events.filter_events(rows,today=today,regions=["浙江"])
+        self.assertEqual(len(selected),1)
+        self.assertEqual(selected[0]["date"],"2027-01-02")
+        self.assertEqual(selected[0]["days_left"],4)
+        self.assertEqual(selected[0]["display_url"],"https://touhou.market/example/茶会")
+        self.assertEqual(selected[0]["market_poster"],"https://touhou.market/posters/a.webp")
+        self.assertEqual(len(events.filter_events(rows,today=today,types=["聚会","LIVE"])),2)
+        self.assertEqual(len(events.filter_events(rows,today=today,types=[])),3)
+
+    def test_market_no_guessed_links_and_no_unsafe_images(self):
+        today=datetime.date(2026,12,29)
+        html="""<div><a href="javascript:bad()"><img src="http://127.0.0.1/a">冬日茶会</a>
+        中国-浙江省-台州市 12月29日 UTC+0800 东方 ・ 聚会 ・ 25 人</div>
+        <article><img src="https://touhou.market.example.org/a">春日茶会 CHN-330000-331000 12月29日 UTC+0800 东方・聚会・25 人</article>"""
+        rows=market.parse_market(html,today)
+        self.assertEqual(len(events.filter_events(rows,today=today,regions=["浙江"],types=[])),2)
+        for row in rows:
+            self.assertTrue(row["list_only"])
+            self.assertEqual(row["url"],market.MARKET_URL)
+            self.assertEqual(row["market_poster"],"")
+        self.assertEqual(market.parse_market("<p>暂无近期活动</p>",today),[])
+        with self.assertRaisesRegex(market.MarketError,"需要登录"):
+            market.parse_market('<input type="password">',today)
+        with self.assertRaisesRegex(market.MarketError,"限制访问"):
+            market.parse_market('<title>Access Restricted</title>',today)
+        with self.assertRaisesRegex(market.MarketError,"567"):
+            market._check_response(567,market.MARKET_URL)
+
+    async def test_denials_and_login_never_start_browser_or_retry(self):
+        for status,location,word in [(567,"","567"),(302,"/login","需要登录"),(401,"","需要登录")]:
+            session=MagicMock()
+            response=session.get.return_value.__aenter__.return_value
+            response.status=status
+            response.headers={"Location":location}
+            with patch.object(market,"_render_public_list",new_callable=AsyncMock) as render:
+                with self.assertRaisesRegex(market.MarketError,word):
+                    await market.fetch_market_events(session,datetime.date(2026,12,29),10,None)
+                session.get.assert_called_once()
+                render.assert_not_awaited()
+
+    async def test_default_market_retains_empty_filters_and_caches(self):
+        h=namespace["Harness"]();h.config={};h._cache={};h._http_session=MagicMock()
+        h._get_json=AsyncMock(side_effect=AssertionError("unexpected fallback"))
+        today=datetime.date(2026,12,29)
+        rows=market.parse_market("<div>冬日茶会中国-浙江省-台州市12月30日 UTC+0800东方・即卖会・45 人</div>",today)
+        fetch=AsyncMock(return_value=rows)
+        with patch.dict(namespace,china_today=lambda:today,fetch_market_events=fetch):
+            one,two=await asyncio.gather(h._touhou_events_data("浙江"),h._touhou_events_data("辽宁"))
+            self.assertEqual(len(one["items"]),1)
+            self.assertEqual(two["items"],[])
+            self.assertIsNone(two["error"])
+            self.assertEqual(one["source_name"],market.MARKET_NAME)
+            self.assertIn(market.MARKET_URL,h._touhou_events_text(one))
+            self.assertNotIn("THBWiki",h._touhou_events_text(one))
+            fetch.assert_awaited_once()
+            h._get_json.assert_not_awaited()
+
+    async def test_access_denial_fallback_cooldown_and_market_only(self):
+        h=namespace["Harness"]();h.config={};h._cache={};h._http_session=MagicMock()
+        h._get_json=AsyncMock(return_value={"parse":{"text":FIXTURE}})
+        fetch=AsyncMock(side_effect=market.MarketError("站点限制访问（HTTP 567）"))
+        with patch.dict(namespace,china_today=lambda:datetime.date(2026,11,6),fetch_market_events=fetch):
+            auto=await h._touhou_events_data()
+            self.assertEqual(len(auto["items"]),3)
+            self.assertIn("THBWiki",auto["source_name"])
+            self.assertIn("567",auto["source_note"])
+            h.config["touhou_events_source"]="market"
+            only=await h._touhou_events_data()
+            self.assertIn("567",only["error"])
+            self.assertEqual(only["items"],[])
+            fetch.assert_awaited_once()
+            h._get_json.assert_awaited_once()
 
 if __name__=='__main__':unittest.main()

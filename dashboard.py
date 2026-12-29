@@ -15,7 +15,7 @@ SECTIONS = ["calendar", "news", "anime", "touhou", "touhou_events", "hotlists"]
 TOGGLES = ["push_enabled", "ai_portrait_enabled", "rotate_portrait", "show_omikuji",
            "holiday_art_enabled", "ai_comment_enabled", "report_as_image", "touhou_event_covers",
            "anime_covers"] + ["show_" + k for k in SECTIONS]
-FIELDS = TOGGLES + ["portrait_mode", "portrait_model", "portrait_profile", "portrait_prompt", "report_title", "report_theme", "push_time", "push_interval", "push_group_ids", "section_order"]
+FIELDS = TOGGLES + ["portrait_mode", "portrait_model", "portrait_profile", "portrait_prompt", "report_title", "report_theme", "touhou_events_source", "push_time", "push_interval", "push_group_ids", "section_order"]
 SCHEMA = json.loads(Path(__file__).with_name("_conf_schema.json").read_text(encoding="utf8"))
 
 
@@ -46,7 +46,7 @@ def clean_preview(data):
         if section.get("error"):
             return {"error": "数据源暂不可用", "items": [], "title": "未加载"}
         return {k: section[k] for k in ("items", "tip", "title", "weekday", "days", "region_label",
-                "type_label", "checked_date", "show_original") if k in section}
+                "type_label", "checked_date", "source_name", "show_original") if k in section}
 
     for key in ("news", "anime", "touhou", "touhou_events"):
         result[key] = public(data.get(key))
@@ -96,7 +96,7 @@ class Dashboard:
                 valid = isinstance(val, str) and re.fullmatch(r"[a-zA-Z0-9._:/-]{0,120}", val)
             elif k == "portrait_profile":
                 valid = val in [x[0] for x in portraits.profiles(p.context)]
-            elif k == "report_theme":
+            elif k in ("report_theme", "touhou_events_source"):
                 valid = val in SCHEMA[k]["options"]
             elif k == "report_title":
                 valid = isinstance(val, str) and len(val) <= 40 and not re.search(r"[<>\r\n]", val)

@@ -63,17 +63,20 @@ def parse_schedule(html):
 def filter_events(events, *, today=None, days=60, limit=5, regions=(), types=("展会",)):
     today=today or china_today()
     end=today+datetime.timedelta(days=days)
+    def type_key(value):
+        return "展会" if value == "即卖会" else value.casefold()
+    wanted = {type_key(value) for value in types}
     result=[]; seen=set()
     for item in sorted(events,key=lambda row:(row["date"],row["title"])):
         date=datetime.date.fromisoformat(item["date"])
         if not (today<=date<=end) or not item["country"].startswith("中国"):
             continue
-        if types and not any(kind in item["kind"].split("/") for kind in types):
+        if wanted and not any(type_key(kind) in wanted for kind in item["kind"].split("/")):
             continue
         where=item["location"]+" "+item["title"]
         if regions and not any(region.casefold() in where.casefold() for region in regions):
             continue
-        key=(item["date"],item["url"])
+        key=(item["date"],item["url"],(item["title"], item["location"]) if item.get("list_only") else ())
         if key in seen:
             continue
         seen.add(key); result.append(dict(item,days_left=(date-today).days,display_url=unquote(item["url"])))

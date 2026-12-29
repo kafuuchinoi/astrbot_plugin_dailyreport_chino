@@ -28,6 +28,15 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("secret", str(await self.d.state()))
         self.assertNotIn("secret", str(desk.clean_preview({"news": {"error": "secret"}})))
 
+    def test_event_source_settings(self):
+        self.assertEqual(self.d.settings()["touhou_events_source"], "auto")
+        self.save(touhou_events_source="market")
+        with self.assertRaises(ValueError):
+            self.save(touhou_events_source="https://example.org")
+        self.assertEqual(self.d.settings()["touhou_events_source"], "market")
+        self.save(touhou_events_source="thbwiki")
+        self.assertEqual(self.p.config["touhou_events_source"], "thbwiki")
+
     def test_reject(self):
         for change in [dict(push_time="24:01"), dict(alapi_token="new"),
                        dict(push_group_ids=["123", "qq|123"]), dict(section_order=[None])]:
