@@ -4,3 +4,4 @@ cnlunar
 Pillow
 Jinja2
 beautifulsoup4>=4.12,<5
+qrcode>=7.4,<9

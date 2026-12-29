@@ -20,6 +20,10 @@ for method in methods:
 cls=ast.ClassDef(name='Harness',bases=[],keywords=[],body=methods,decorator_list=[])
 exec(compile(ast.fix_missing_locations(ast.Module(body=[cls],type_ignores=[])),'actual_cover_methods','exec'),ns)
 ns['TOUHOU_EVENTS_SECTION_TMPL']=(ROOT/'templates/touhou_events.html').read_text(encoding='utf-8')
+import datetime
+ns.update(PLUGIN_DIR=ROOT, datetime=datetime, WEEK_CN=["周一","周二","周三","周四","周五","周六","周日"])
+prepare=next(n for n in tree.body if getattr(n,"name",None)=="_prepare_event_tickets")
+exec(compile(ast.Module(body=[prepare],type_ignores=[]),"tickets","exec"),ns)
 assignment=next(n for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='TOUHOU_EVENTS_CARD_TMPL' for t in n.targets))
 exec(compile(ast.fix_missing_locations(ast.Module(body=[assignment],type_ignores=[])),'actual_card_template','exec'),ns)
 
@@ -40,7 +44,7 @@ def setup(**config):
 
 class PosterTests(unittest.IsolatedAsyncioTestCase):
     async def test_command_image_card_links_and_text_fallback(self):
-        h=setup();data={'days':60,'region_label':'浙江','type_label':'展会','checked_date':'2026-11-06','error':None,'items':[{'url':URL,'title':'活动','date':'2026-11-07','days_left':1,'kind':'展会','location':'台州'}]}
+        h=setup();h._reimu_art="";data={'days':60,'region_label':'浙江','type_label':'展会','checked_date':'2026-11-06','error':None,'items':[{'url':URL,'title':'活动','date':'2026-11-07','days_left':1,'kind':'展会','location':'台州'}]}
         requests=[]
         async def gather(region):requests.append(region);return data
         async def render(template,values):
@@ -48,7 +52,11 @@ class PosterTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('{{ entry.url|e }}',template)
             self.assertEqual(values['touhou_events']['items'][0]['url'],URL)
             self.assertTrue(values['touhou_events']['items'][0]['cover_img'].startswith('data:'))
-            return 'rendered-image'
+            row=values["touhou_events"]["items"][0]
+            self.assertEqual(row["weekday"],"周六")
+            self.assertTrue(row["qr"].startswith("data:image/png;base64,"))
+            self.assertNotIn("qr",data["items"][0])
+            return 'rendered-image' 
         h._touhou_events_data=gather;h.html_render=render;h._render_scale=lambda:2
         h._strip=lambda message,names:message.split(' ',1)[1]
         event=SimpleNamespace(message_str='/东方漫展 浙江',image_result=lambda value:('image',value),plain_result=lambda value:('text',value))

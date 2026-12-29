@@ -60,17 +60,35 @@ BGM_UA = "kafuuchinoi/astrbot_plugin_dailyreport_chino (https://github.com/kafuu
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 # 显式版本号，便于用户在输出里确认当前加载的是哪一版
-VERSION = "v3.4.3"
+VERSION = "v3.5.0"
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 DAILY_LAYOUT = (PLUGIN_DIR / "templates" / "daily.html").read_text(encoding="utf-8")
 REIMU_TMPL = "{% set shrine = true %}" + DAILY_LAYOUT
 TOUHOU_SECTION_TMPL = (PLUGIN_DIR / "templates" / "touhou.html").read_text(encoding="utf-8")
 TOUHOU_EVENTS_SECTION_TMPL = (PLUGIN_DIR / "templates" / "touhou_events.html").read_text(encoding="utf-8")
-TOUHOU_EVENTS_CARD_TMPL = '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><style>
-*{box-sizing:border-box}html,body{margin:0;background:#fff9f7;font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
-.events-wrap{width:820px;zoom:{{ scale|default(2) }};padding:24px}
-</style></head><body><main class="events-wrap">''' + TOUHOU_EVENTS_SECTION_TMPL + '</main></body></html>'
+TOUHOU_EVENTS_CARD_TMPL = (PLUGIN_DIR / "templates" / "event_guide.html").read_text(encoding="utf-8")
+
+
+def _prepare_event_tickets(items):
+    import io
+    try:
+        import qrcode
+    except ImportError:
+        qrcode = None
+    for item in items:
+        date = datetime.date.fromisoformat(item["date"])
+        item["weekday"] = WEEK_CN[date.weekday()]
+        link = item.get("url", "")
+        if not qrcode or not link.startswith(("https://", "http://")) or len(link) > 360:
+            continue
+        try:
+            image = qrcode.make(link, box_size=6, border=4)
+            with io.BytesIO() as stream:
+                image.save(stream, format="PNG")
+                item["qr"] = "data:image/png;base64," + base64.b64encode(stream.getvalue()).decode()
+        except Exception as exc:
+            logger.debug(f"[dailyreport] 活动二维码生成失败：{type(exc).__name__}")
 
 
 def _asset_data_uri(filename):
@@ -1292,6 +1310,8 @@ class DailyReportPlugin(Star):
         try:
             values = await self._embed_touhou_event_covers({"touhou_events": data})
             values["scale"] = self._render_scale()
+            values["reimu_art"] = self._reimu_art
+            await asyncio.to_thread(_prepare_event_tickets, values["touhou_events"]["items"])
             return await self.html_render(TOUHOU_EVENTS_CARD_TMPL, values)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"[dailyreport][event-cover] 漫展图片卡片渲染失败：{type(exc).__name__}")
