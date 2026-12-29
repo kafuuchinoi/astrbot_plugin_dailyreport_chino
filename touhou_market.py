@@ -2,6 +2,7 @@
 import asyncio
 import datetime
 import re
+import shutil
 from urllib.parse import urljoin, urlsplit
 
 MARKET_URL = "https://touhou.market/main/events"
@@ -163,7 +164,40 @@ def _check_response(status, url):
         raise MarketError(f"活动页返回 HTTP {status}")
 
 
-async def _render_public_list(url, timeout, proxy):
+async def _collect_pages(page, today):
+    """Collect visible batches, including virtual lists that replace previous nodes."""
+    records = {}
+    for _ in range(7):
+        if not market_link(page.url):
+            raise MarketError("活动页跳转至未知站点")
+        _check_response(200, page.url)
+        html = await page.content()
+        rows = await asyncio.to_thread(parse_market, html, today, page.url, include_cancelled=True)
+        for row in rows:
+            key = row["date"], row["title"], row["location"]
+            if key not in records or row["cancelled"]:
+                records[key] = row
+        previous = await page.evaluate("""() => {
+            const before = document.body.innerText;
+            for (const el of [document.scrollingElement, ...document.querySelectorAll('main,section,div')]) {
+                if (el.clientHeight > 120 && el.scrollHeight > el.clientHeight &&
+                    (el === document.scrollingElement || /auto|scroll/.test(getComputedStyle(el).overflowY))) {
+                    el.scrollTop = el.scrollHeight;
+                }
+            }
+            return before;
+        }""")
+        from playwright.async_api import TimeoutError as PageTimeout
+        try:
+            await page.wait_for_function("text => document.body.innerText !== text",
+                                         arg=previous, timeout=1400)
+            await page.wait_for_timeout(350)
+        except PageTimeout:
+            break
+    return list(records.values())
+
+
+async def _render_public_list(url, timeout, proxy, today):
     """Optional local rendering for a successful HTML app shell, never a denial."""
     try:
         from playwright.async_api import async_playwright
@@ -171,7 +205,13 @@ async def _render_public_list(url, timeout, proxy):
         raise MarketError("动态活动页需要 Playwright") from exc
     async with async_playwright() as driver:
         options = {"proxy": {"server": proxy}} if proxy else {}
-        browser = await driver.chromium.launch(**options)
+        try:
+            browser = await driver.chromium.launch(**options)
+        except Exception:
+            binary = shutil.which("chromium") or shutil.which("google-chrome")
+            if not binary:
+                raise MarketError("缺少可用的 Chromium 浏览器")
+            browser = await driver.chromium.launch(executable_path=binary, **options)
         try:
             page = await browser.new_page(locale="zh-CN", timezone_id="Asia/Shanghai")
             response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout * 1000)
@@ -182,7 +222,7 @@ async def _render_public_list(url, timeout, proxy):
             _check_response(200, page.url)
             if not market_link(page.url):
                 raise MarketError("活动页跳转至未知站点")
-            return await page.content(), page.url
+            return await _collect_pages(page, today)
         finally:
             await browser.close()
 
@@ -212,10 +252,25 @@ async def fetch_market_events(session, today, timeout, proxy, *, homepage=False)
         raise MarketError("活动页重定向次数过多")
     html = raw.decode("utf-8-sig", errors="replace")
     try:
-        return await asyncio.to_thread(parse_market, html, today, url, include_cancelled=True)
+        initial = await asyncio.to_thread(parse_market, html, today, url, include_cancelled=True)
     except UnrenderedList:
         if (not re.search(r"""id=["'](?:app|root|__nuxt|__next)["']""", html, re.I)
                 or not re.search(r"<script\b[^>]*\bsrc=", html, re.I)):
             raise
-    rendered, final_url = await _render_public_list(url, timeout, proxy)
-    return await asyncio.to_thread(parse_market, rendered, today, final_url, include_cancelled=True)
+        return await _render_public_list(url, timeout, proxy, today)
+    if not homepage or not initial or not re.search(r"<script\b", html, re.I):
+        return initial
+    # The homepage can already contain a partial list before scripts run.
+    try:
+        more = await asyncio.wait_for(_render_public_list(url, timeout, proxy, today),
+                                      timeout=max(0.5, timeout * 0.7))
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning("叮铃铃动态补查未完成，保留首批活动：%s", type(exc).__name__)
+        return initial
+    merged = {}
+    for row in initial + more:
+        key = row["date"], row["title"], row["location"]
+        if key not in merged or not merged[key]["cancelled"]:
+            merged[key] = row
+    return list(merged.values())

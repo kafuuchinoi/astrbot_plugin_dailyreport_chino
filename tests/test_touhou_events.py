@@ -153,6 +153,23 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["items"][0]["days_left"],44)
         self.assertEqual(result["source_url"],"https://dlcomic.com/")
 
+    async def test_partial_and_cancelled_archive(self):
+        h=namespace["Harness"]()
+        h.config={"touhou_event_types":["展会","聚会"],"touhou_events_source":"market"}
+        today=datetime.date(2026,12,29)
+        h._market_schedule=AsyncMock(return_value=[])
+        with patch.dict(namespace,china_today=lambda:today):
+            result=await h._touhou_events_data("台州")
+            self.assertEqual(result["items"],[])
+            self.assertIn("台州THP04",h._touhou_events_text(result))
+            self.assertEqual(len(result["diagnostics"]),2)
+            self.assertNotIn("archive_note",await h._touhou_events_data("全国"))
+            h._market_schedule.return_value=market.parse_market("<div>已取消台州 THP04中国-浙江省-台州市2027年2月11日 UTC+0800东方・聚会・80 人</div>",today,include_cancelled=True)
+            self.assertNotIn("archive_note",await h._touhou_events_data("台州"))
+        with patch.dict(namespace,china_today=lambda:datetime.date(2027,2,12)):
+            h._market_schedule.return_value=[]
+            self.assertNotIn("archive_note",await h._touhou_events_data("台州"))
+
     async def test_regional_retry_and_cancelled_notice(self):
         h=namespace["Harness"]();h.config={"touhou_event_types":["展会","聚会"]};h._cache={}
         today=datetime.date(2026,12,29)

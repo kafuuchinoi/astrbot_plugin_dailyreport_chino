@@ -60,7 +60,7 @@ BGM_UA = "kafuuchinoi/astrbot_plugin_dailyreport_chino (https://github.com/kafuu
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 # 显式版本号，便于用户在输出里确认当前加载的是哪一版
-VERSION = "v3.4.2"
+VERSION = "v3.4.3"
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 DAILY_LAYOUT = (PLUGIN_DIR / "templates" / "daily.html").read_text(encoding="utf-8")
@@ -1273,6 +1273,9 @@ class DailyReportPlugin(Star):
                  f"海报开关：{'开启' if self.config.get('touhou_event_covers', True) else '关闭'}",
                  f"海报数量上限：{self.config.get('touhou_event_cover_max', 5)}",
                  section.get("cover_summary", "没有可加载的活动")]
+        lines.extend(data.get("diagnostics", []))
+        if data.get("archive_note"):
+            lines.append(data["archive_note"])
         if data.get("cancelled_note"):
             lines.append(data["cancelled_note"])
         if data.get("source_note"):
@@ -2483,6 +2486,41 @@ class DailyReportPlugin(Star):
                   "region_label": "、".join(regions) or "全国",
                   "type_label": "、".join(types) or "全部类型",
                   "checked_date": today.isoformat()}
+        result["diagnostics"] = []
+        filters = dict(today=today, days=days, limit=limit, regions=regions, types=types)
+        live = []
+
+        def inspect_rows(label, rows):
+            live.extend(rows)
+            dates = [e["date"] for e in rows]
+            span = f"{min(dates)} 至 {max(dates)}" if dates else "无日期"
+            hits = filter_events(rows, **dict(filters, types=[], limit=len(rows)))
+            result["diagnostics"].append(
+                f"{label}：{len(rows)} 场，{span}；日期和地区匹配 {len(hits)} 场（含取消，未筛类型）")
+
+        def finish():
+            # Dated references, never mixed into live counts, posters or automatic pushes.
+            if not region_override or not regions or source == "thbwiki":
+                return result
+            archive = [
+                ("2027-01-31", "金华市", "金华THO4·春风羊役", "即卖会", "金华tho4"),
+                ("2027-02-11", "台州市", "台州THP04·山海台缘绘", "聚会", "台州thp04"),
+            ]
+            refs = []
+            for date, city, title, kind, code in archive:
+                if any(code in re.sub(r"[^\w]", "", e["title"].casefold()) or
+                       (date == e["date"] and city[:-1] in e["location"] and
+                        (e.get("cancelled") or title.split("·")[-1] in e["title"])) for e in live):
+                    continue
+                refs.append(dict(date=date, location="浙江省"+city, title=title, country="中国",
+                                 kind=kind, url="https://dlcomic.com/", list_only=True))
+            matches = filter_events(refs, **filters)
+            if matches:
+                result["archive_note"] = "叮铃铃历史收录（2026-12-29 查阅，当前状态未核实）：\n" + "；".join(
+                    f"{e['date']} {e['location']} · {e['title']}（{e['kind']}）" for e in matches
+                ) + "\nhttps://dlcomic.com/ · 请向主办方确认。"
+            return result
+
         source = self.config.get("touhou_events_source", "auto")
         result.update(source_name=MARKET_NAME, source_url=MARKET_URL, source_note="")
         regional_retry = False
@@ -2495,13 +2533,13 @@ class DailyReportPlugin(Star):
                 logger.warning(f"[dailyreport][touhou-events] 东方市场：{reason}")
                 if source == "market":
                     result["error"] = f"东方市场读取失败：{reason}"
-                    return result
+                    return finish()
                 result["source_note"] = f"东方市场：{reason}，已尝试备用源。"
             else:
-                filters = dict(today=today, days=days, limit=limit, regions=regions, types=types)
+                inspect_rows("东方市场", events)
                 result["items"] = filter_events([e for e in events if not e.get("cancelled")], **filters)
                 if not regions:
-                    return result
+                    return finish()
                 cancelled = filter_events([e for e in events if e.get("cancelled")], **filters)
                 if cancelled:
                     result["cancelled_note"] = "东方市场标注已取消：" + "；".join(
@@ -2513,13 +2551,14 @@ class DailyReportPlugin(Star):
                     except MarketError as exc:
                         result["source_note"] = f"叮铃铃首页补查失败：{exc}"
                     else:
+                        inspect_rows("叮铃铃首页", extra)
                         excluded = {(e["date"], e["title"]) for e in events + extra if e.get("cancelled")}
                         active = [e for e in extra if (e["date"], e["title"]) not in excluded]
                         result["items"] = filter_events(active, **filters)
                         if result["items"]:
                             result.update(source_name="叮铃铃 · 近期活动", source_url="https://dlcomic.com/")
                 if result["items"] or source == "market":
-                    return result
+                    return finish()
                 regional_retry = True
                 result["source_note"] += " 东方市场该地区无匹配场次，已补查 THBWiki。"
 
@@ -2537,6 +2576,7 @@ class DailyReportPlugin(Star):
                     content = content.get("*")
                 events = parse_schedule(content)
                 self._cache_set(key, events)
+            inspect_rows("THBWiki", events)
             if regional_retry and cancelled:
                 # Avoid re-listing a cancelled show under an older Wiki title.
                 def blocked(row):
@@ -2555,7 +2595,7 @@ class DailyReportPlugin(Star):
                               source_note="东方市场该地区无匹配场次，THBWiki 补查失败。")
             else:
                 result["error"] = f"THBWiki 日程读取失败（{type(exc).__name__}）"
-        return result
+        return finish()
 
     async def _market_schedule(self, today, *, homepage=False):
         # Coalesce simultaneous commands; never cache an error as an empty schedule.
@@ -2593,13 +2633,15 @@ class DailyReportPlugin(Star):
         if data.get("error"):
             lines.append(data["error"])
         elif not data["items"]:
-            lines.append("当前来源在此日期和地区范围内暂无已收录的展会。")
+            lines.append("实时列表未匹配到活动。" if data.get("archive_note") else "当前来源在此日期和地区范围内暂无已收录的展会。")
         for index, item in enumerate(data["items"], 1):
             countdown = "今天" if item["days_left"] == 0 else f"还有 {item['days_left']} 天"
             link_label = "活动列表" if item.get("list_only") else "详情"
             lines.append(f"{index}. {item['title']}\n{item['date']} · {countdown} · {item['kind']}\n地点：{item['location']}\n{link_label}：{item.get('display_url', item['url'])}")
+        if data.get("archive_note"):
+            lines.append(data["archive_note"])
         source_name = data.get("source_name", "THBWiki 日程表")
-        source_url = data.get("source_url", SCHEDULE_URL)
+        source_url = data.get("source_url", SCHEDULE_URL).replace("%E6%97%A5%E7%A8%8B%E8%A1%A8", "日程表")
         lines.append(f"来源：{source_name} · {data['checked_date']} 查询\n{source_url}\n出发前请查看详情确认安排。")
         if data.get("cancelled_note"):
             lines.append(data["cancelled_note"])
